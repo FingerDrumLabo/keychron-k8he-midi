@@ -1,0 +1,527 @@
+diff --git a/keyboards/keychron/common/analog_matrix/analog_matrix.c b/keyboards/keychron/common/analog_matrix/analog_matrix.c
+index 9b24c4c3465..1fd94c15ed4 100644
+--- a/keyboards/keychron/common/analog_matrix/analog_matrix.c
++++ b/keyboards/keychron/common/analog_matrix/analog_matrix.c
+@@ -636,6 +636,11 @@ void analog_matrix_eeconfig_init(void) {
+             if (saved_calib_values[r][c].zero_travel > VALID_ANALOG_RAW_VALUE_MAX || saved_calib_values[r][c].zero_travel < DEFAULT_ZERO_TRAVEL_VALUE - 300) saved_calib_values[r][c].zero_travel = DEFAULT_ZERO_TRAVEL_VALUE;
+ 
+             if (saved_calib_values[r][c].full_travel > DEFAULT_FULL_TRAVEL_VALUE + 400 || saved_calib_values[r][c].full_travel < VALID_ANALOG_RAW_VALUE_MIN) saved_calib_values[r][c].full_travel = saved_calib_values[r][c].zero_travel - DEFAULT_FULL_RANGE;
++
++            /* A key whose full travel ended up at or above its zero travel has
++             * no usable range at all, and every depth derived from it is
++             * nonsense. Seen in the wild on one key, so catch it here. */
++            if (saved_calib_values[r][c].full_travel >= saved_calib_values[r][c].zero_travel) saved_calib_values[r][c].full_travel = saved_calib_values[r][c].zero_travel - DEFAULT_FULL_RANGE;
+         }
+ 
+     if (calibrated) {
+@@ -977,6 +982,10 @@ void analog_matrix_rx(uint8_t *data, uint8_t length) {
+ }
+ 
+ void analog_matrix_indicator(void) {
++#ifndef RGB_MATRIX_ENABLE
++    /* Nothing to light up without the RGB matrix. */
++    return;
++#else
+     if (cali_state == CALIB_FULL_TRAVEL_MANUAL) {
+         rgb_matrix_set_color_all(150, 0, 150);
+ 
+@@ -999,6 +1008,7 @@ void analog_matrix_indicator(void) {
+         return;
+     }
+     profile_indication();
++#endif
+ }
+ 
+ inline matrix_row_t analog_matrix_get_row(uint8_t row) {
+diff --git a/keyboards/keychron/common/analog_matrix/analog_matrix_scan.c b/keyboards/keychron/common/analog_matrix/analog_matrix_scan.c
+index acb98a8c58a..7853450a244 100644
+--- a/keyboards/keychron/common/analog_matrix/analog_matrix_scan.c
++++ b/keyboards/keychron/common/analog_matrix/analog_matrix_scan.c
+@@ -37,7 +37,75 @@
+ #    define SHIFTER_START_INDEX 0
+ #endif
+ 
+-#define ADC_GRP_NUM_CHANNELS MATRIX_ROWS
++/* Boards normally have one analog input per matrix row and cover one column per
++ * shift step. The K2 HE Special Edition has twelve inputs and covers two columns
++ * per step, so these are overridable. Left alone they reproduce the original
++ * behaviour exactly. */
++#ifndef ANALOG_ROW_PINS
++#    define ANALOG_ROW_PINS MATRIX_ROW_PINS
++#endif
++#ifndef ANALOG_ROW_PIN_COUNT
++#    define ANALOG_ROW_PIN_COUNT MATRIX_ROWS
++#endif
++#ifndef ANALOG_ADC_CHANNELS
++#    define ANALOG_ADC_CHANNELS 6
++#endif
++#ifndef ANALOG_COLS_PER_STEP
++#    define ANALOG_COLS_PER_STEP 1
++#endif
++/* Which logical column a shift step's nth group of channels belongs to. The
++ * K2 HE Special Edition reads column n from the first six inputs and column
++ * n+8 from the next six in the same conversion. */
++#ifndef ANALOG_STEP_TO_COL
++#    define ANALOG_STEP_TO_COL(step, part) ((part) * (MATRIX_COLS / ANALOG_COLS_PER_STEP) + (step))
++#endif
++
++/* How long to wait after selecting a column before converting. Some revisions
++ * need considerably longer than the 40us that has always been hard-coded. */
++#ifndef ANALOG_COL_SETTLE_US
++#    define ANALOG_COL_SETTLE_US 40
++#endif
++
++/* How long HC164_output() holds each clock edge, in nop iterations. Fifty is
++ * what the factory firmware uses; a board that reloads the register on every
++ * step rather than once per scan pays this sixteen times over, so it is worth
++ * turning down once the wiring is known to work. */
++#ifndef ANALOG_SHIFT_DELAY
++#    define ANALOG_SHIFT_DELAY 50
++#endif
++
++/* How many bits HC164_output() clocks out when it is given a whole word. The
++ * original 15 is one short of a 16-bit pattern. */
++#ifndef ANALOG_SHIFT_BITS
++#    define ANALOG_SHIFT_BITS 15
++#endif
++
++/* Whether the shift register's clear line idles released. Upstream holds it low
++ * at init, which keeps the register cleared -- fine when a single bit is walked
++ * through it from select_col(), but not when a pattern has to stay loaded. */
++#ifndef ANALOG_MR_IDLE_HIGH
++#    define ANALOG_MR_IDLE_HIGH 0
++#endif
++
++/* Some revisions select the column with a binary address on a few GPIOs instead
++ * of walking a single bit through the shift register, and take the low columns
++ * from one half of the ADC channels and the high columns from the other.
++ * Defining ANALOG_COL_ADDR_PINS switches to that scheme. */
++#ifdef ANALOG_COL_ADDR_PINS
++#    ifndef ANALOG_COL_ADDR_BITS
++#        define ANALOG_COL_ADDR_BITS 3
++#    endif
++#    ifndef ANALOG_COL_ADDR_PRESET
++#        define ANALOG_COL_ADDR_PRESET 0x8080
++#    endif
++/* Which address a column maps to. Overridable so it can be pinned while the
++ * scheme is still being worked out. */
++#    ifndef ANALOG_COL_TO_ADDR
++#        define ANALOG_COL_TO_ADDR(col) ((col) & ((1 << ANALOG_COL_ADDR_BITS) - 1))
++#    endif
++#endif
++
++#define ADC_GRP_NUM_CHANNELS ANALOG_ADC_CHANNELS
+ #define ADC_GRP_BUF_DEPTH 1
+ #define UNUSED_DEPTH 0
+ 
+@@ -49,11 +117,70 @@ matrix_row_t        analog_raw_matrix[MATRIX_ROWS];
+ matrix_row_t        changed_matrix[MATRIX_ROWS];
+ 
+ pin_t        row_pins[MATRIX_ROWS] = MATRIX_ROW_PINS;
++static pin_t analog_pins[ANALOG_ROW_PIN_COUNT] = ANALOG_ROW_PINS;
++
++#ifdef ANALOG_ROW_PINS_B
++uint8_t                   pinToAdcChn(pin_t pin);
++extern ADCConversionGroup adcgrpcfg;
++
++/* Two sets of analog inputs, swapped half way through the columns: the factory
++ * firmware reprograms the conversion sequence at column 0 and again at column
++ * MATRIX_COLS/2. Converting both sets at once disturbs the analog lines, which
++ * is why only the first column read correctly before. */
++static pin_t analog_pins_b[MATRIX_ROWS] = ANALOG_ROW_PINS_B;
++
++static struct {
++    uint32_t smpr1, smpr2, sqr1, sqr2, sqr3;
++} adc_sets[2];
++
++static void build_adc_set(uint8_t idx, const pin_t *pins) {
++    uint32_t smpr[2] = {0, 0};
++    uint32_t sqr[3]  = {0, 0, 0};
++    uint8_t  cnt     = 0;
++
++    for (uint8_t x = 0; x < MATRIX_ROWS; x++) {
++        uint8_t chn = pinToAdcChn(pins[x]);
++        if (chn >= 0xFF) continue;
++        if (chn > 9) {
++            smpr[0] |= ADC_SAMPLE_56 << ((chn - 10) * 3);
++        } else {
++            smpr[1] |= ADC_SAMPLE_56 << (chn * 3);
++        }
++        sqr[cnt / 6] |= chn << ((cnt % 6) * 5);
++        cnt++;
++    }
++
++    adc_sets[idx].smpr1 = smpr[0];
++    adc_sets[idx].smpr2 = smpr[1];
++    adc_sets[idx].sqr3  = sqr[0];
++    adc_sets[idx].sqr2  = sqr[1];
++    adc_sets[idx].sqr1  = sqr[2];
++}
++
++static void use_adc_set(uint8_t idx) {
++    adcgrpcfg.smpr1 = adc_sets[idx].smpr1;
++    adcgrpcfg.smpr2 = adc_sets[idx].smpr2;
++    adcgrpcfg.sqr1  = adc_sets[idx].sqr1;
++    adcgrpcfg.sqr2  = adc_sets[idx].sqr2;
++    adcgrpcfg.sqr3  = adc_sets[idx].sqr3;
++}
++#endif
+ pin_t        col_pins[MATRIX_COLS] = MATRIX_COL_PINS;
+ matrix_row_t matrix_mask[MATRIX_ROWS];
+ matrix_row_t virtual_matrix[MATRIX_ROWS] = {0};
+ static bool  matrix_changed;
+ 
++#ifdef ANALOG_DEBUG_SAMPLES
++/* Every conversion, straight from the ADC, before the validity window and the
++ * change threshold in update_raw_value() throw anything away. Purely for
++ * working out how the channels map to the matrix on an unknown revision. */
++uint16_t analog_debug_samples[ANALOG_DEBUG_SAMPLES][ANALOG_ADC_CHANNELS];
++
++/* Lets the host halt the scan so it can drive the column select itself
++ * without the loop racing against it. */
++bool analog_probe_frozen = false;
++#endif
++
+ static adcsample_t samples[ADC_GRP_NUM_CHANNELS * ADC_GRP_BUF_DEPTH];
+ 
+ static void adcerrorcallback(ADCDriver *adcp, adcerror_t err) {
+@@ -66,7 +193,7 @@ static void adcerrorcallback(ADCDriver *adcp, adcerror_t err) {
+ // clang-format off
+ ADCConversionGroup adcgrpcfg = {
+     FALSE,
+-    6,
++    ANALOG_ADC_CHANNELS,
+     NULL,
+     adcerrorcallback,
+     0,                                          /* CR1 */
+@@ -127,10 +254,10 @@ static inline void shifter_delay(uint16_t n) {
+ }
+ 
+ static void HC164_output(uint16_t data, bool bit_flag) {
+-    uint8_t n = 50;
++    uint16_t n = ANALOG_SHIFT_DELAY;
+ 
+     ATOMIC_BLOCK_FORCEON {
+-        for (uint8_t i = 0; i < 15; i++) {
++        for (uint8_t i = 0; i < ANALOG_SHIFT_BITS; i++) {
+             if (data & 0x1) {
+                 writePinHigh(HC164_DS);
+             } else {
+@@ -150,6 +277,35 @@ static void HC164_output(uint16_t data, bool bit_flag) {
+     }
+ }
+ 
++#ifdef ANALOG_COL_ADDR_PINS
++static bool select_col(uint8_t col) {
++    static const pin_t addr_pins[ANALOG_COL_ADDR_BITS] = ANALOG_COL_ADDR_PINS;
++
++#ifdef ANALOG_COL_PATTERN
++    /* One output of the shift register per column, and the address has to agree
++     * with it: output n only reaches the ADC while the address reads n % 8.
++     * Both are therefore set on every step. */
++    HC164_output(ANALOG_COL_PATTERN(col), false);
++#else
++    /* The factory firmware pushes this pattern once at the start of every scan. */
++    if (col == 0) HC164_output(ANALOG_COL_ADDR_PRESET, false);
++#endif
++
++    const uint8_t addr = ANALOG_COL_TO_ADDR(col);
++    for (uint8_t i = 0; i < ANALOG_COL_ADDR_BITS; i++) {
++        if (addr & (1 << i)) {
++            writePinHigh(addr_pins[i]);
++        } else {
++            writePinLow(addr_pins[i]);
++        }
++    }
++    return true;
++}
++
++static void unselect_col(uint8_t col) {
++    (void)col;
++}
++#else
+ static bool select_col(uint8_t col) {
+     if (col == 0) {
+         writePinLow(HC164_MR);
+@@ -170,17 +326,75 @@ static void unselect_col(uint8_t col) {
+     HC164_output(0x00, true);
+     return;
+ }
++#endif
+ 
+ void        select_all_cols(void) {}
+ static void unselect_cols(void) {}
+ 
++#if ANALOG_COLS_PER_STEP > 1
++/* One shift step carries several logical columns: the first MATRIX_ROWS ADC
++ * channels are one of them, the next MATRIX_ROWS the next, and so on. Steps past
++ * the real count do nothing, because the caller still walks every column. */
++void matrix_read_rows_on_col(uint8_t current_col, matrix_row_t row_shifter) {
++    (void)row_shifter;
++
++    if (current_col >= MATRIX_COLS / ANALOG_COLS_PER_STEP) return;
++#ifdef ANALOG_DEBUG_SAMPLES
++    if (analog_probe_frozen) return;
++#endif
++    if (!select_col(current_col)) return;
++
++#ifdef ANALOG_ROW_PINS_B
++    if (current_col == 0) use_adc_set(0);
++    if (current_col == MATRIX_COLS / 2) use_adc_set(1);
++#endif
++
++    wait_us(ANALOG_COL_SETTLE_US);
++    adcConvert(&ADCD1, &adcgrpcfg, samples, ADC_GRP_BUF_DEPTH);
++
++#ifdef ANALOG_DEBUG_SAMPLES
++    if (current_col < ANALOG_DEBUG_SAMPLES) {
++        for (uint8_t i = 0; i < ANALOG_ADC_CHANNELS; i++) {
++            analog_debug_samples[current_col][i] = samples[i];
++        }
++    }
++#endif
++
++    for (uint8_t part = 0; part < ANALOG_COLS_PER_STEP; part++) {
++        const uint8_t      col  = ANALOG_STEP_TO_COL(current_col, part);
++        const matrix_row_t mask = (matrix_row_t)1 << col;
++
++        for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
++            update_raw_value(row, col, samples[part * MATRIX_ROWS + row]);
++
++            bool pressed = analog_matrix_get_key_state(row, col);
++            bool was     = (analog_raw_matrix[row] & mask) != 0;
++
++            if (pressed != was) {
++                matrix_changed = true;
++                changed_matrix[row] |= mask;
++                if (pressed) {
++                    analog_raw_matrix[row] |= mask;
++                } else {
++                    analog_raw_matrix[row] &= ~mask;
++                }
++            }
++        }
++    }
++
++    unselect_col(current_col);
++}
++#else
+ void matrix_read_rows_on_col(uint8_t current_col, matrix_row_t row_shifter) {
++#ifdef ANALOG_DEBUG_SAMPLES
++    if (analog_probe_frozen) return;
++#endif
+     // Select col
+     if (!select_col(current_col)) {
+         return; // skip NO_PIN col
+     }
+ 
+-    wait_us(40);
++    wait_us(ANALOG_COL_SETTLE_US);
+ 
+     uint8_t debouce_times = ANALOG_DEBOUCE_TIME;
+     uint8_t row_value     = 0;
+@@ -189,10 +403,26 @@ void matrix_read_rows_on_col(uint8_t current_col, matrix_row_t row_shifter) {
+     do {
+         adcConvert(&ADCD1, &adcgrpcfg, samples, ADC_GRP_BUF_DEPTH);
+ 
++#ifdef ANALOG_DEBUG_SAMPLES
++        if (current_col < ANALOG_DEBUG_SAMPLES) {
++            for (uint8_t i = 0; i < ANALOG_ADC_CHANNELS; i++) {
++                analog_debug_samples[current_col][i] = samples[i];
++            }
++        }
++#endif
++
+         uint8_t row_value_recheck = 0;
+         for (uint8_t row_index = 0; row_index < MATRIX_ROWS; row_index++) {
+             matrix_row_t row_mask = 0x01 << current_col;
+-            update_raw_value(row_index, current_col, samples[row_index]);
++#ifdef ANALOG_COL_ADDR_PINS
++            /* Low columns come from the first half of the channels, high
++             * columns from the second half. */
++            const uint8_t sample_index =
++                row_index + ((current_col >= (MATRIX_COLS / 2)) ? MATRIX_ROWS : 0);
++#else
++            const uint8_t sample_index = row_index;
++#endif
++            update_raw_value(row_index, current_col, samples[sample_index]);
+ 
+             bool pressed = analog_matrix_get_key_state(row_index, current_col);
+             if (pressed) {
+@@ -231,6 +461,34 @@ void matrix_read_rows_on_col(uint8_t current_col, matrix_row_t row_shifter) {
+     // Unselect col
+     unselect_col(current_col);
+ }
++#endif
++
++#ifdef ANALOG_DEBUG_SAMPLES
++/* Clock a 16-bit pattern into the shift register, so a keymap can find out
++ * which output drives which column. */
++void analog_probe_shift(uint16_t pattern) {
++    HC164_output(pattern, false);
++}
++
++/* Clears the register, injects a single bit, then walks it `shifts` places --
++ * exactly what select_col()/unselect_col() do, but under our control so the
++ * samples can be read at every position. */
++void analog_probe_walk(uint8_t shifts) {
++    writePinLow(HC164_MR);
++    shifter_delay(20);
++    writePinHigh(HC164_MR);
++    shifter_delay(20);
++    HC164_output(0x01, true);
++    for (uint8_t i = 0; i < shifts; i++) HC164_output(0x00, true);
++}
++
++/* Convert once, right now, and hand the samples back. Lets a keymap drive the
++ * column select itself and see the result without the scan loop in the way. */
++void analog_probe_convert(uint16_t *dst) {
++    adcConvert(&ADCD1, &adcgrpcfg, samples, ADC_GRP_BUF_DEPTH);
++    for (uint8_t i = 0; i < ANALOG_ADC_CHANNELS; i++) dst[i] = samples[i];
++}
++#endif
+ 
+ void matrix_init_custom(void) {
+     uint32_t smpr[2] = {0, 0};
+@@ -241,6 +499,10 @@ void matrix_init_custom(void) {
+ #ifdef ANALOG_MATRIX_POWER_PIN
+     setPinOutput(ANALOG_MATRIX_POWER_PIN);
+     writePin(ANALOG_MATRIX_POWER_PIN, ANALOG_MATRIX_POWER_ENABLE_LEVEL);
++#    ifdef ANALOG_MATRIX_POWER_SETTLE_MS
++    /* The factory firmware waits here; the sensor rail needs time to settle. */
++    wait_ms(ANALOG_MATRIX_POWER_SETTLE_MS);
++#    endif
+ #endif
+ #ifdef ANALOG_MATRIX_WAKEUP_PIN
+     setPinInputHigh(ANALOG_MATRIX_WAKEUP_PIN);
+@@ -249,19 +511,33 @@ void matrix_init_custom(void) {
+     setPinInputHigh(ENCODER_SWITCH_PIN);
+ #endif
+ 
++#ifdef ANALOG_COL_ADDR_PINS
++    {
++        static const pin_t addr_init[ANALOG_COL_ADDR_BITS] = ANALOG_COL_ADDR_PINS;
++        for (uint8_t i = 0; i < ANALOG_COL_ADDR_BITS; i++) {
++            setPinOutput(addr_init[i]);
++            writePinLow(addr_init[i]);
++        }
++    }
++#endif
++
+     // Init shift register control pins
+     setPinOutput(HC164_DS);
+     setPinOutput(HC164_CP);
+     setPinOutput(HC164_MR);
++#if ANALOG_MR_IDLE_HIGH
++    writePinHigh(HC164_MR);
++#else
+     writePinLow(HC164_MR);
++#endif
+ 
+-    for (uint8_t x = 0; x < MATRIX_ROWS; x++) {
+-        if (row_pins[x] != NO_PIN) {
+-            palSetLineMode(row_pins[x], PAL_MODE_INPUT_ANALOG);
+-            palWriteLine(row_pins[x], 0);
++    for (uint8_t x = 0; x < ANALOG_ROW_PIN_COUNT; x++) {
++        if (analog_pins[x] != NO_PIN) {
++            palSetLineMode(analog_pins[x], PAL_MODE_INPUT_ANALOG);
++            palWriteLine(analog_pins[x], 0);
+         }
+ 
+-        chn = pinToAdcChn(row_pins[x]);
++        chn = pinToAdcChn(analog_pins[x]);
+         if (chn < 0xFF) {
+             if (chn > 9)
+                 smpr[0] |= ADC_SAMPLE_56 << ((chn - 10) * 3);
+@@ -280,6 +556,17 @@ void matrix_init_custom(void) {
+     adcgrpcfg.sqr2 = sqr[1];
+     adcgrpcfg.sqr1 = sqr[2];
+ 
++#ifdef ANALOG_ROW_PINS_B
++    for (uint8_t x = 0; x < MATRIX_ROWS; x++) {
++        if (analog_pins_b[x] == NO_PIN) continue;
++        palSetLineMode(analog_pins_b[x], PAL_MODE_INPUT_ANALOG);
++        palWriteLine(analog_pins_b[x], 0);
++    }
++    build_adc_set(0, analog_pins);
++    build_adc_set(1, analog_pins_b);
++    use_adc_set(0);
++#endif
++
+     unselect_cols();
+     adcStart(&ADCD1, NULL);
+ 
+@@ -359,19 +646,30 @@ void matrix_enter_low_power(void) {
+     setPinInputLow(HC164_MR);
+ #endif
+ 
++#ifdef ANALOG_COL_ADDR_PINS
++    {
++        /* The factory firmware parks the address lines low before stopping. */
++        static const pin_t addr_lp[ANALOG_COL_ADDR_BITS] = ANALOG_COL_ADDR_PINS;
++        for (uint8_t i = 0; i < ANALOG_COL_ADDR_BITS; i++) {
++            writePinLow(addr_lp[i]);
++        }
++    }
++#endif
++
+ #ifdef ANALOG_MATRIX_POWER_PIN
+     writePin(ANALOG_MATRIX_POWER_PIN, !ANALOG_MATRIX_POWER_ENABLE_LEVEL);
+ #endif
+ 
+-#ifdef ANALOG_MATRIX_WAKEUP_PIN
++/* The wake-up event needs PAL callbacks, which only the wireless builds turn
++ * on. Nothing calls this function without wireless anyway. */
++#if defined(ANALOG_MATRIX_WAKEUP_PIN) && defined(PAL_USE_CALLBACKS) && (PAL_USE_CALLBACKS == TRUE)
+     palEnableLineEvent(ANALOG_MATRIX_WAKEUP_PIN, PAL_EVENT_MODE_FALLING_EDGE);
+ #endif
+ 
+     // Set all row to input low
+-    pin_t pins_row[MATRIX_ROWS] = MATRIX_ROW_PINS;
+-    for (uint8_t x = 0; x < MATRIX_ROWS; x++) {
+-        if (pins_row[x] != NO_PIN) {
+-            setPinInputLow(pins_row[x]);
++    for (uint8_t x = 0; x < ANALOG_ROW_PIN_COUNT; x++) {
++        if (analog_pins[x] != NO_PIN) {
++            setPinInputLow(analog_pins[x]);
+         }
+     }
+ }
+diff --git a/keyboards/keychron/common/analog_matrix/profile.c b/keyboards/keychron/common/analog_matrix/profile.c
+index 1feff292b92..5f82d35d655 100644
+--- a/keyboards/keychron/common/analog_matrix/profile.c
++++ b/keyboards/keychron/common/analog_matrix/profile.c
+@@ -421,6 +421,10 @@ void profile_indication_timer_check(void) {
+ }
+ 
+ void profile_indication(void) {
++#ifndef RGB_MATRIX_ENABLE
++    /* Nothing to light up without the RGB matrix. */
++    return;
++#else
+     if (prof_ind_state) {
+         static uint8_t prof_led_list[3] = PROFILE_LED_MATRIX_LIST;
+         rgb_matrix_set_color_all(prof_ind_state % 2 ? 0 : 255, 0, 0);
+@@ -428,5 +432,6 @@ void profile_indication(void) {
+             rgb_matrix_set_color(prof_led_list[current_profile_index], prof_ind_state % 2 ? 0 : 255, prof_ind_state % 2 ? 0 : 255, prof_ind_state % 2 ? 0 : 255);
+         }
+     }
++#endif
+ }
+ #endif
+diff --git a/keyboards/keychron/common/factory_test.c b/keyboards/keychron/common/factory_test.c
+index 23c22457d63..1323f95a2a1 100644
+--- a/keyboards/keychron/common/factory_test.c
++++ b/keyboards/keychron/common/factory_test.c
+@@ -445,7 +445,10 @@ void factory_test_rx(bool usb, uint8_t *data, uint8_t length) {
+                 }
+                 break;
+             case FACTORY_TEST_CMD_JUMP_TO_BL:
+-                // if (memcmp(&data[2], "JumpToBootloader", strlen("JumpToBootloader")) == 0) bootloader_jump();
++                /* Keychron ships this disabled. Enabled here because the Esc-at-boot
++                 * route depends on the key matrix being read, so it disappears exactly
++                 * when a firmware cannot read the keys -- which is when you need it. */
++                if (memcmp(&data[2], "JumpToBootloader", strlen("JumpToBootloader")) == 0) bootloader_jump();
+                 break;
+ #if defined(LK_WIRELESS_ENABLE) || defined(KC_BLUETOOTH_ENABLE)
+             case FACTORY_TEST_CMD_INT_PIN:

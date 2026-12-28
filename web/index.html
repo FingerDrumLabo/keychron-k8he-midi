@@ -1,0 +1,2636 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>K8 HE・K2 HE パッド配置ツール</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101114; --panel: #1a1c21; --line: #2b2e35;
+    --fg: #e8e8ea; --dim: #9a9ba1;
+    --pad: #0f766e; --pad-sel: #2dd4bf; --type: #262a31; --hit: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--fg);
+         font: 14px -apple-system, "Hiragino Sans", sans-serif; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  .dim { color: var(--dim); }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+  button { background: #2a2e36; color: var(--fg); border: 1px solid var(--line);
+           border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #343943; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--pad); border-color: #14b8a6; }
+  button.on { background: var(--pad); border-color: #14b8a6; color: #fff; }
+  #msg { min-height: 20px; margin: 10px 0; }
+  #msg.ok { color: #34d399; } #msg.err { color: #f87171; }
+
+  #board { position: relative; margin: 18px 0; }
+  .key { position: absolute; border: 1px solid var(--line); border-radius: 6px;
+         background: var(--type); display: flex; flex-direction: column;
+         align-items: center; justify-content: center; gap: 1px;
+         font-size: 10px; color: var(--dim); padding: 0; overflow: hidden; }
+  .key .lb { font-size: 9px; color: var(--dim); }
+  .key.pad { background: var(--pad); color: #fff; border-color: #14b8a6; }
+  .key.pad .lb { color: #bff3ec; }
+  .key .nt { font-size: 12px; font-weight: 600; }
+  .key.sel { outline: 2px solid var(--pad-sel); outline-offset: 1px; }
+  .key.hit { background: var(--hit) !important; color: #000 !important; }
+  .key.dup .nt { text-decoration: underline wavy #f87171; }
+  .key.ownrange::after { content: ""; position: absolute; top: 2px; right: 3px;
+                         width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+  .key { position: absolute; }
+  .workspace { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+  .boardwrap { flex: 0 0 auto; }
+  .panel.side { flex: 1 1 320px; min-width: 320px; align-self: stretch; margin-top: 0; }
+  .midilamp { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; }
+  #lamp { width: 10px; height: 10px; border-radius: 50%; background: #2b2e35;
+          box-shadow: 0 0 0 1px var(--line) inset; transition: background .08s; }
+  #lamp.on { background: var(--hit); }
+  .tpl { display: inline-flex; align-items: center; gap: 6px; }
+  .tpl button.del { padding: 2px 7px; font-size: 12px; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line);
+           border-radius: 10px; padding: 14px 16px; margin: 14px 0; }
+  .panel h2 { font-size: 14px; margin: 0 0 10px; }
+  select, input[type=number] { background: #2a2e36; color: var(--fg);
+           border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; }
+  .note { font-size: 13px; line-height: 1.7; }
+  .row { margin: 0 0 18px; max-width: 620px; }
+  .row label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+  .row input[type=range] { width: 100%; }
+  .row .val { color: var(--pad-sel); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row .ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
+  .row .hint { font-size: 12px; color: var(--dim); margin: 6px 0 0; line-height: 1.6; }
+  details summary { cursor: pointer; color: var(--dim); font-size: 13px; margin-bottom: 12px; }
+  #curve { background: #141619; border: 1px solid var(--line); border-radius: 8px;
+           width: 100%; height: 260px; display: block; }
+  .last { display: flex; gap: 28px; margin: 12px 0 4px; }
+  .last .v { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .last .k { font-size: 11px; color: var(--dim); }
+  .key.over { outline: 2px dashed var(--pad-sel); outline-offset: 1px; }
+  .key[draggable=true] { cursor: grab; }
+  .titlerow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 6px; }
+  .titlerow h1 { margin: 0; }
+  .langbar { display: flex; gap: 0; }
+  .langbar button { border-radius: 0; padding: 5px 12px; font-size: 13px; }
+  .langbar button:first-child { border-radius: 8px 0 0 8px; }
+  .langbar button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+  .langbar button.on { background: var(--pad); border-color: #14b8a6; color: #fff; }
+  .warn { border: 1px solid #5a4320; background: #221a10; border-radius: 8px;
+          padding: 10px 16px; margin: 10px 0; }
+  details summary { cursor: pointer; }
+  details.help { margin: 6px 0 0; }
+  details.help > summary { color: var(--dim); font-size: 12px; list-style: none;
+                           display: inline-block; border: 1px solid var(--line);
+                           border-radius: 999px; padding: 1px 10px; }
+  details.help > summary::-webkit-details-marker { display: none; }
+  details.help > summary:hover { color: var(--fg); }
+  details.help[open] > summary { margin-bottom: 6px; }
+  #windows summary { color: var(--fg); font-size: 14px; font-weight: 700; margin-bottom: 0; }
+  #windows details[open] > summary { margin-bottom: 8px; }
+  #windows a { color: var(--pad-sel); }
+  #flashbar { height: 10px; background: #23262c; border-radius: 5px; overflow: hidden; margin: 10px 0 6px; }
+  #flashfill { height: 100%; width: 0; background: var(--pad-sel); transition: width .15s; }
+  #flashmsg.done { color: #f87171; font-weight: 700; font-size: 16px; }
+  ol { line-height: 1.9; }
+  ol { padding-left: 22px; line-height: 1.8; }
+  code { background: #23262c; padding: 1px 5px; border-radius: 4px; }
+
+  /* ---------- 2026-12 レイアウト: 上に固定の状態欄 + タブ ---------- */
+  body { padding: 0; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 0 20px; }
+  header.top { position: sticky; top: 0; z-index: 20; background: var(--bg);
+               border-bottom: 1px solid var(--line); padding: 12px 0 10px; }
+  main.wrap { padding-top: 6px; padding-bottom: 40px; }
+  .grow { flex: 1 1 auto; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tabs button { border-radius: 999px; padding: 7px 16px; background: transparent; }
+  .tabs button.on { background: var(--pad); border-color: #14b8a6; color: #fff; }
+  .statusrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; min-height: 30px; }
+  .statusrow button { padding: 5px 12px; }
+  #conndot { width: 10px; height: 10px; border-radius: 50%; background: #5b5e66; flex: 0 0 auto; }
+  body.connected #conndot { background: #34d399; }
+  body.connected #connect { display: none; }
+  body:not(.connected) #switchkb { display: none; }
+  #switchkb { font-size: 12px; opacity: .8; }
+  .midilamp { margin-left: 0; }
+  #msg { min-height: 0; margin: 0; flex: 1 1 260px; font-weight: 600; }
+  #pending { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px;
+             padding: 8px 12px; border: 1px solid #a16207; background: #2a2109; border-radius: 8px; }
+  #pending[hidden] { display: none; }
+  #pendingtext { color: #fbbf24; font-weight: 600; }
+  #pending button { padding: 6px 14px; }
+  #restorebar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  #restorebar[hidden] { display: none; }
+  #restoretext { color: #7dd3fc; font-weight: 600; }
+  #restorebar button { padding: 6px 14px; }
+  .key.locked { border-style: dashed; opacity: .55; cursor: not-allowed; }
+  #fwnote { font-size: 12px; }
+  #fwnote button { padding: 2px 8px; font-size: 12px; }
+  .online { display: none; }
+  body.connected .online { display: block; }
+  body.connected .offline { display: none; }
+  .modeline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 16px 0 6px; }
+  .modeline .lbl { font-weight: 700; margin-right: 4px; }
+  #kbmodebar { display: inline-flex; gap: 10px; align-items: center; margin-left: 10px; }
+  #kbmodebar[hidden] { display: none; }
+  #board { margin: 14px 0 8px; }
+  .underboard { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
+  .legend { display: inline-flex; gap: 6px; align-items: center; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); margin-left: 8px; }
+  .sw.pad { background: var(--pad); border-color: #14b8a6; margin-left: 0; }
+  .sw.type { background: var(--type); }
+  .passrow { margin: 12px 0 4px; }
+  .panel.side { margin-top: 14px; }
+  .panel.side h2 { font-size: 16px; }
+  #selname { color: var(--pad-sel); }
+  #selname.none { color: var(--dim); font-weight: 400; }
+  .rule { color: #34d399; font-size: 13px; margin: 10px 0 6px; }
+  details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  select:disabled, input:disabled { opacity: .45; }
+  h2.big { font-size: 17px !important; }
+  .panel h3 { font-size: 14px; margin: 20px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .feelgrid { display: grid; grid-template-columns: minmax(340px, 660px) minmax(0, 1fr); gap: 0 18px; align-items: start; }
+  @media (max-width: 1000px) { .feelgrid { grid-template-columns: 1fr; } }
+  .view[hidden] { display: none; }
+</style>
+<header class="top">
+ <div class="wrap">
+  <div class="titlerow">
+    <h1 data-i18n="title">K8 HE・K2 HE パッド配置ツール</h1>
+    <nav class="tabs" id="tabs">
+      <button data-tab="pads" data-i18n="t-pads">パッド配置</button>
+      <button data-tab="feel" data-i18n="t-feel">強弱（ベロシティ）</button>
+      <button data-tab="setup" data-i18n="t-setup">ファームウェア</button>
+      <button data-tab="help" data-i18n="t-help">使い方</button>
+    </nav>
+    <span class="grow"></span>
+    <div class="langbar">
+      <button id="lang-ja" class="on">日本語</button><button id="lang-en">English</button>
+    </div>
+  </div>
+  <div class="statusrow">
+    <span id="conndot"></span>
+    <span id="state">未接続</span>
+    <button id="connect" class="primary" data-i18n="connect">キーボードを接続</button>
+    <button id="switchkb" data-i18n="switchkb">別のキーボードを選ぶ</button>
+    <span class="midilamp"><span id="lamp"></span> <span class="dim" data-i18n="midiin">MIDI受信</span></span>
+    <span id="fwnote" class="dim"></span>
+    <span id="msg"></span>
+  </div>
+  <div id="pending" hidden>
+    <span id="pendingtext"></span>
+    <button id="write" class="primary" data-i18n="write">キーボードに書き込む</button>
+    <button id="revert" data-i18n="revert">取り消す</button>
+  </div>
+  <div id="restorebar" hidden>
+    <span id="restoretext"></span>
+    <button id="restore-yes" class="primary" data-i18n="restore-yes">元に戻す</button>
+    <button id="restore-no" data-i18n="restore-no">使わない</button>
+  </div>
+ </div>
+</header>
+
+<main class="wrap">
+
+<!-- ================= パッド配置 ================= -->
+<section class="view" id="view-pads">
+  <div class="panel offline">
+    <h2 data-i18n="nk-title">キーボードをつないでください</h2>
+    <ol>
+      <li data-i18n="nk-1">背面のスイッチを<strong>有線（Cable）</strong>にして、USBでつなぐ</li>
+      <li data-i18n="nk-2">下のボタンを押して、一覧から <strong>Keychron K8 HE</strong>（または <strong>Keychron K2 HE</strong>）を選ぶ（2回目からは自動でつながります）</li>
+    </ol>
+    <div class="bar">
+      <button id="connect2" class="primary" data-i18n="connect">キーボードを接続</button>
+      <button id="go-setup" data-i18n="nk-setup">MIDIファームウェアをまだ入れていない場合はこちら</button>
+    </div>
+  </div>
+
+  <div id="editor" class="online">
+    <div class="modeline">
+      <span class="lbl" data-i18n="modes">モード</span>
+      <button id="m-drum" data-i18n="m-drum">ドラム</button>
+      <button id="m-piano" data-i18n="m-piano">ピアノ</button>
+      <button id="m-custom" data-i18n="m-custom">カスタム</button>
+      <span class="dim" id="modenote"></span>
+      <span id="kbmodebar" hidden>
+        <span id="kbmode"></span>
+        <button id="enter-midi" class="primary" hidden data-i18n="entermidi">MIDIモードに入る</button>
+      </span>
+    </div>
+    <div class="dim" data-i18n="modehint">キーボード側は <strong>Fn+1</strong> でドラム、<strong>Fn+2</strong> でピアノ、<strong>Fn+3</strong> でカスタムに切り替わります（キーを底まで押して0.3秒ほど長押し）。
+     ここで選んだモードの配置を読み書きします。</div>
+
+    <div class="workspace">
+      <div class="boardwrap">
+        <div id="board"></div>
+        <div class="underboard">
+          <span class="legend"><i class="sw pad"></i><span data-i18n="lg-pad">パッド</span>
+            <i class="sw type"></i><span data-i18n="lg-type">文字入力のまま</span></span>
+          <span id="count" class="dim"></span>
+        </div>
+        <div class="bar passrow">
+          <label><input type="checkbox" id="c-passthru">
+            <span data-i18n="passthru">音を割り当てていないキーを、普通のキーボードとして使う</span></label>
+          <span class="dim" id="passnote"></span>
+        </div>
+        <div class="dim" data-i18n="passhint">オフにすると、MIDIモード中はパッドだけが反応し、ほかのキーは何も起きません。
+     演奏中に文字が入ってしまうのを防げます。キーボード側は <strong>Fn+4</strong> で切り替わります（白く2回光る＝オン、赤く2回＝オフ）。</div>
+      </div>
+
+      <div class="panel side">
+        <h2><span data-i18n="selkey">選んだキー:</span> <span id="selname">—</span></h2>
+        <div class="bar">
+          <label><span data-i18n="note">音</span>
+            <select id="namesel"></select>
+          </label>
+          <label><span data-i18n="octave">オクターブ</span>
+            <select id="octsel"></select>
+          </label>
+          <button id="dec" data-i18n="semi-down">− 半音</button>
+          <button id="inc" data-i18n="semi-up">＋ 半音</button>
+        </div>
+        <div class="bar">
+          <button id="totype" data-i18n="totype">パッドをやめる（文字入力に戻す）</button>
+          <button id="undo" data-i18n="undo" disabled>直前の変更を元に戻す</button>
+        </div>
+        <div class="rule" data-i18n="editrule">音を選ぶと、その場でキーボードに書き込まれます。書き込みボタンはありません。選んだパッドは Backspace キーでも消せます。</div>
+        <div class="dim" data-i18n="edithint">C1 がドラムラックの左下です。パッドはドラッグで動かせます。音が入っているキーに落とすと入れ替え、Option を押しながらだとコピーです。
+          同じ音が複数のキーに入っていると、音名に赤い波線が付きます。</div>
+        <details class="more">
+          <summary data-i18n="more">このキーだけの細かい設定（ベロシティ範囲・CC・トグル）</summary>
+          <div class="bar">
+            <span class="dim" data-i18n="keyrange">このキーのベロシティ範囲</span>
+            <label>Min <input type="number" id="k-min" min="0" max="127" step="1" style="width:5em"></label>
+            <label>Max <input type="number" id="k-max" min="0" max="127" step="1" style="width:5em"></label>
+            <button id="k-clear" data-i18n="k-clear">全体の設定に戻す</button>
+            <span class="dim" id="k-note"></span>
+          </div>
+          <div class="bar">
+            <label><span data-i18n="k-type">動作</span>
+              <select id="k-type">
+                <option value="note" data-i18n="t-note">ノート</option>
+                <option value="cc" data-i18n="t-cc">CC（コントロールチェンジ）</option>
+              </select>
+            </label>
+            <label><span data-i18n="k-mode">押し方</span>
+              <select id="k-mode">
+                <option value="gate" data-i18n="m-gate">押している間（ゲート）</option>
+                <option value="toggle" data-i18n="m-toggle">押すたび切り替え（トグル）</option>
+              </select>
+            </label>
+          </div>
+        </details>
+      </div>
+    </div>
+
+  <div class="panel">
+    <h2 data-i18n="presets">まとめて設定</h2>
+    <div class="bar">
+      <button id="p-grid" data-i18n="p-grid">16キー配列</button>
+      <button id="p-piano" data-i18n="p-piano">ピアノ配列</button>
+      <button id="p-16" data-i18n="p-16">FingerDrum</button>
+      <button id="p-all" data-i18n="p-all">全キーをパッドにする</button>
+      <button id="p-none" data-i18n="p-none">全部を文字入力に戻す</button>
+    </div>
+    <div class="bar">
+      <button id="oct-down" data-i18n="oct-down">全体を1オクターブ下げる</button>
+      <button id="oct-up" data-i18n="oct-up">全体を1オクターブ上げる</button>
+    </div>
+    <div class="dim" data-i18n="presethint">
+      ファームを書き込んだ直後は、<strong>ドラム</strong>が FingerDrum 配列、<strong>ピアノ</strong>がピアノ配列、
+      <strong>カスタム</strong>はドラムと同じ内容から始まります。<br>
+      <strong>16キー配列</strong>: TAB譜と同じ4x4。左下の Z が C1 で、右へ・上へと上がります（左手だけで完結）。<br>
+      <strong>ピアノ配列</strong>: 実際の鍵盤と同じで、白鍵がホーム段、黒鍵がその1段上。A がド（C3）、W がド#、S がレ。
+      白鍵が A S D F G H J K L ; : ]、黒鍵が W E T Y U O P [ に乗ります（C3〜G4）。<br>
+      <strong>FingerDrum</strong>: 右手の4x4（NM,. / JKL; / UIOP / 890-）が C1〜D#2、
+      左手の4x4（ZXCV / ASDF / QWER / 1234）が E2〜G3。<br>
+      音が入っていないキーは、そのまま文字入力に使えます。スペース・カーソルキー・修飾キーも普通に効きます。<br>
+      ドラムラックの位置が合わないときは「全体を1オクターブ上げる／下げる」で寄せてください。</div>
+  </div>
+
+  <div class="panel">
+    <h2 data-i18n="save">設定の保存</h2>
+    <div class="bar">
+      <label><span data-i18n="name">名前</span> <input type="text" id="setname" size="20"></label>
+      <button id="export" data-i18n="export">ファイルに書き出す</button>
+      <button id="import" data-i18n="import">ファイルから読み込む</button>
+      <button id="tpl-save" data-i18n="tpl-save">この名前で保存（このブラウザ）</button>
+      <input type="file" id="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="bar" id="tpl-list"></div>
+    <div class="dim" data-i18n="savehint">今の割り当てをJSONファイルとして保存できます。名前はファイル名と中身に入ります。
+      読み込んだあとは「キーボードに書き込む」で反映してください。</div>
+  </div>
+  </div>
+</section>
+
+<!-- ================= 強弱 ================= -->
+<section class="view" id="view-feel" hidden>
+  <div class="panel offline dim" data-i18n="feel-off">キーボードをつなぐと、今の設定が読み込まれます。つながっていないあいだは、動かしても画面が変わるだけです。</div>
+  <div class="feelgrid">
+    <div>
+  <div class="panel">
+    <h2 data-i18n="feel">強弱の付き方</h2>
+    <div class="bar" id="velpresets">
+      <button data-p="soft">Soft</button>
+      <button data-p="medium">Medium</button>
+      <button data-p="hard">Hard</button>
+      <button data-p="linear">Linear</button>
+      <button data-p="fixed" data-i18n="p-fixed">ベロシティ固定</button>
+      <span class="dim" id="p-now"></span>
+    </div>
+    <p class="hint" style="margin-top:-6px" data-i18n="feelhint">
+      Soft = 軽く叩いても大きい音が出ます。Hard = しっかり叩かないと大きくなりません。
+      Linear = 叩いた速さに比例します。ベロシティ固定 = 強さに関係なく常に127です。
+      選んだあと、下のスライダーで微調整できます。
+      どれも合わないときは、下のスライダーで「最大の出やすさ」を動かしてください。</p>
+    <div class="bar">
+      <span class="dim" data-i18n="globalrange">全体のベロシティ範囲</span>
+      <label>Min <input type="number" id="g-min" min="1" max="127" step="1" style="width:5em"></label>
+      <label>Max <input type="number" id="g-max" min="1" max="127" step="1" style="width:5em"></label>
+      <span class="dim" data-i18n="globalrangehint">キーごとの設定が無いキーは、この範囲で鳴ります</span>
+    </div>
+    <div class="row">
+      <label for="s-fast"><span data-i18n="l-fast">最大の出やすさ</span><span class="val" id="o-fast"></span></label>
+      <input type="range" id="s-fast" min="300" max="2500" step="10">
+      <div class="ends"><span data-i18n="e-hard">出にくい</span><span data-i18n="e-easy">出やすい</span></div>
+      <p class="hint" data-i18n="h-fast">最大の音（127）が、どのくらいの強さで出るかを決めます。
+        右に寄せるほど、軽く叩いても127まで届きます。</p>
+    </div>
+    <div class="row">
+      <label for="s-curve"><span data-i18n="l-curve">中くらいの強さの出方</span><span class="val" id="o-curve"></span></label>
+      <input type="range" id="s-curve" min="30" max="200" step="5">
+      <div class="ends"><span data-i18n="e-loud">大きめに出る</span><span data-i18n="e-quiet">小さめに出る</span></div>
+      <p class="hint" data-i18n="h-curve">左にすると普通に叩いても大きめの音になります。右にすると、しっかり叩かないと大きくなりません。</p>
+    </div>
+    <div class="row">
+      <label for="s-slow"><span data-i18n="l-slow">弱い音の感度</span><span class="val" id="o-slow"></span></label>
+      <input type="range" id="s-slow" min="10" max="400" step="5">
+      <div class="ends"><span data-i18n="e-dull">鈍い</span><span data-i18n="e-sens">敏感</span></div>
+      <p class="hint" data-i18n="h-slow">右にするほど、そっと押したときの小さい音まで強弱が細かく付きます。</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <details>
+      <summary data-i18n="depth">鳴る深さ（ふだんは変えなくて大丈夫）</summary>
+      <div class="row">
+        <label for="s-on"><span data-i18n="l-on">どこまで押したら鳴るか</span><span class="val" id="o-on"></span></label>
+        <input type="range" id="s-on" min="5" max="38" step="1">
+        <div class="ends"><span data-i18n="e-shallow">浅い（軽いタッチで鳴る）</span><span data-i18n="e-deep">深い（誤爆しにくい）</span></div>
+        <p class="hint" data-i18n="h-on">浅くすると軽いタッチで鳴り、反応も早くなります。ただし速さを測る区間も短くなるので、
+          強弱の付き方が粗くなります。深くするとその逆です。</p>
+      </div>
+      <div class="row">
+        <label for="s-gap"><span data-i18n="l-gap">速さを測り始める深さ</span><span class="val" id="o-gap"></span></label>
+        <input type="range" id="s-gap" min="1" max="10" step="1">
+        <p class="hint" data-i18n="h-gap">ここから「鳴る深さ」まで沈む時間で強弱を決めています。浅すぎると、指を乗せただけで測り始めてしまいます。</p>
+      </div>
+      <div class="row">
+        <label for="s-off"><span data-i18n="l-off">音を止める深さ</span><span class="val" id="o-off"></span></label>
+        <input type="range" id="s-off" min="2" max="36" step="1">
+        <p class="hint" data-i18n="h-off">指を戻して、ここまで上がったら音を止める合図（ノートオフ）を出します。ドラムの音なら通常は変更不要です。</p>
+      </div>
+    </details>
+  </div>
+
+      <div class="panel">
+        <div class="bar">
+          <button id="v-reset" data-i18n="v-reset">初期値に戻す</button>
+          <span class="dim" id="v-state"></span>
+        </div>
+        <div class="rule" data-i18n="v-hint">動かすと、その場でキーボードに反映されて自動で保存されます。叩いて確かめながら調整してください。</div>
+      </div>
+    </div>
+    <div>
+  <div class="panel">
+    <h2 data-i18n="record">叩いて確認</h2>
+    <canvas id="curve" width="1200" height="520"></canvas>
+    <div class="last">
+      <div><div class="v" id="lv">–</div><div class="k" data-i18n="k-vel">ベロシティ</div></div>
+      <div><div class="v" id="lsp">–</div><div class="k" data-i18n="k-speed">叩く速さ</div></div>
+      <div><div class="v" id="lk">–</div><div class="k" data-i18n="k-pad">パッド</div></div>
+    </div>
+    <div class="bar">
+      <span id="midistate" class="dim" data-i18n="rec-stopped">叩くと記録されます</span>
+      <button id="clearhits" data-i18n="rec-clear">記録を消す</button>
+    </div>
+    <div class="dim" id="hitstats" data-i18n="nohits">まだ記録がありません</div>
+    <div class="dim" data-i18n="rechint">横軸は叩く速さ（右ほど速い＝強い）、縦軸は音の強さです。
+      叩いたキーはキーボードの絵でも黄色く光ります。</div>
+  </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ファームウェア ================= -->
+<section class="view" id="view-setup" hidden>
+  <div class="panel">
+    <h2 class="big" data-i18n="s2">MIDIファームウェアを書き込む・更新する</h2>
+    <p class="dim" data-i18n="setup-lead">キーボードをMIDIコントローラーにするための書き込みです。新しい版が出たときの更新も、同じ手順です。</p>
+    <p id="fwstatus"></p>
+    <div class="warn">
+      <ul>
+        <li data-i18n="w1"><strong>Keychron公式のものではありません。</strong>自己責任でお願いします</li>
+        <li data-i18n="w2">書き込むと、キーボードに保存した設定（キー配置・ライト・アクチュエーション）は<strong>初期化されます</strong>。パッドの配置・強弱の設定・ライトの光り方は、このページが控えていて、書き込みのあとで戻せます（先に一度、このページにキーボードをつないでおいてください）</li>
+        <li data-i18n="w3"><strong>macOS と Windows 11（Chrome）で確認済み。</strong>Windows は、書き込む前に1回だけドライバの準備が必要です（下の「Windows の方は、ここで準備」）。実機で確認できているのは、K8 HE の日本語配列と K2 HE（US配列・PID 0E24）です</li>
+      </ul>
+    </div>
+    <h3 data-i18n="s1">1. キーボードの種類</h3>
+    <p data-i18n="s1do">ふつうにUSBでつないで、上の「キーボードを接続」を押してください。種類が自動で選ばれます。</p>
+    <div class="bar" id="models">
+      <button data-m="jis" class="on"><span data-i18n="m-jis">日本語配列（JIS）</span><span class="dim" data-i18n="tested">／確認済み</span></button>
+      <button data-m="k2ansi"><span data-i18n="m-k2">K2 HE（US配列）</span><span class="dim" data-i18n="tested">／確認済み</span></button>
+      <button data-m="ansi"><span data-i18n="m-ansi">US配列（ANSI）</span><span class="dim" data-i18n="untested">／未検証</span></button>
+      <button data-m="iso"><span data-i18n="m-iso">ISO配列</span><span class="dim" data-i18n="untested">／未検証</span></button>
+    </div>
+    <div class="dim" data-i18n="s1hint">Escキーの下の段に ¥ があれば日本語配列、Enterキーが縦に長ければISO配列です。
+    接続すると自動で判定して切り替わります。</div>
+    <div class="dim" id="k2note" data-i18n="k2note" hidden>K2 HE は、機種番号（PID）が <strong>0E24</strong> のものだけが対象です。MIDI版を入れても、<strong>キーボードとしての無線接続はそのまま使えます</strong>（Bluetooth で確認済み）。MIDI は、USBケーブルでつないでいる時だけ出ます。</div>
+    <h3 data-i18n="s2a">2. 書き込みモードにする</h3>
+    <ol>
+      <li data-i18n="f1">背面のスイッチを<strong>有線（Cable）</strong>にして、USBケーブルを抜く</li>
+      <li data-i18n="f2"><strong>Escを押したまま</strong>USBケーブルを挿して、3秒ほど押し続ける（ライトが消えます）</li>
+    </ol>
+    <details>
+      <summary data-i18n="s2b">Escを押しても STM32 BOOTLOADER が出てこないときは</summary>
+      <p data-i18n="r0"><strong>Windows の場合</strong>、書き込むボタンを押して出る一覧に「対応デバイスが見つかりませんでした。」と出るときは、ドライバが入っていません。すぐ下の「Windows の方は、ここで準備」を先に行ってください。</p>
+      <p data-i18n="r1">Escを押しながら挿す方法は、<strong>キーの読み取りを使っています</strong>。そのため、キーの反応がおかしくなっている状態では、この方法では入れません。</p>
+      <p data-i18n="r2"><strong>スペースバーのキーキャップを外すと、スイッチの左側に小さなリセットボタンがあります。</strong>これを押しながらUSBケーブルを挿せば、キーがまったく反応しない状態でも書き込めます。ケースを開ける必要も、はんだ付けも不要です。</p>
+      <p data-i18n="r3">ボタンは小さいので、つまようじなど先の細いもので押すと確実です。押しながら挿してうまくいかない場合は、先に挿してから2秒ほど押す順番も試してください。</p>
+    </details>
+    <div class="warn" id="windows">
+      <details id="windows-d">
+        <summary data-i18n="win-sum">Windows の方は、ここで準備（最初の1回だけ）</summary>
+        <p data-i18n="win-lead">Windows では、書き込みモードのキーボードを Chrome が扱うために <strong>WinUSB</strong> というドライバが必要です。自動では入らないので、最初に一度だけ入れてください。<span class="dim">Mac では不要です。つなぐ・叩く・配置を変えるだけなら、Windows でもこの準備は要りません。</span></p>
+        <ol>
+          <li data-i18n="win1"><a href="https://zadig.akeo.ie/" target="_blank" rel="noopener"><strong>Zadig</strong></a> をダウンロードします</li>
+          <li data-i18n="win2">上の「2. 書き込みモードにする」のとおりに、キーボードを書き込みモードにします。<strong>挿したまま</strong>にしておきます</li>
+          <li data-i18n="win3">Zadig を起動します。上の一覧に <strong>STM32 BOOTLOADER</strong> と出ます<br><span class="dim">出てこない場合は、メニューの <strong>Options → List All Devices</strong> にチェックを入れて、一覧から選びます</span></li>
+          <li data-i18n="win4">USB ID が <strong>0483</strong> と <strong>DF11</strong> になっていることを<strong>必ず確認</strong>します</li>
+          <li data-i18n="win5">矢印が<strong>緑色</strong>で、その右側が <strong>WinUSB</strong> になっていることを確かめて、<strong>Install Driver</strong> を押します。終わるまで2分ほどかかることがあります</li>
+          <li data-i18n="win6">終わったら、キーボードは挿したまま、下の「3. 書き込む」に進みます<br><span class="dim">それでも一覧に出てこないときは、キーボードを抜いて、もう一度書き込みモードで挿し直してください</span></li>
+        </ol>
+        <p data-i18n="win-must"><strong>必ず守ってください</strong></p>
+        <ul>
+          <li data-i18n="winc1">一覧には、カメラや Bluetooth など<strong>パソコンの中の他の機器も出てくることがあります。</strong>必ず <strong>STM32 BOOTLOADER</strong> を選んでください。他の機器に入れると、その機器が使えなくなります</li>
+          <li data-i18n="winc2">USB ID が <strong>0483 / DF11 以外のとき、矢印がオレンジ色のとき、システムのドライバを変更する確認が出たときは、絶対にインストールしないでください。</strong>キーボード本体のドライバを置き換えてしまい、文字が打てなくなることがあります</li>
+          <li data-i18n="winc3">List All Devices にしても STM32 BOOTLOADER が出てこない場合は、書き込みモードに入っていません。ドライバは入れずに、「2. 書き込みモードにする」からやり直してください</li>
+          <li data-i18n="winc4">このドライバは書き込みモードのときだけ使われます。<strong>普段キーボードとして使うときには影響しません。</strong>入れるのは最初の1回だけで、次からはそのまま書き込めます</li>
+        </ul>
+        <p class="dim" data-i18n="win-env">確認した環境: Windows 11 Pro 24H2、Chrome 159、Zadig 2.9、K8 HE 日本語配列</p>
+      </details>
+    </div>
+    <h3 data-i18n="s2c">3. 書き込む</h3>
+    <p data-i18n="f3">下のボタンを押して、<strong>STM32 BOOTLOADER</strong> を選ぶ</p>
+    <div class="bar">
+      <button id="flash-midi" class="primary" data-i18n="flash-midi">MIDIコントローラーにする</button>
+      <span class="dim" id="flashtarget"></span>
+    </div>
+    <div id="flashbar"><div id="flashfill"></div></div>
+    <div id="flashmsg" class="dim"></div>
+  </div>
+  <div class="panel">
+    <h2 data-i18n="bk-title">更新しても設定を残す</h2>
+    <p class="dim" data-i18n="bk-lead">ファームウェアを書き込むと、キーボードの中の配置と設定は消えます。このページは、つないでいる間の配置（3モード分）・強弱の設定・ライトの光り方を自動で控えています。書き込みのあとにつなぎ直すと、上に「元に戻す」が出ます。別のパソコンやブラウザに移すときは、ファイルに保存してください。</p>
+    <div class="bar">
+      <button id="bk-export" data-i18n="bk-export">全部の設定をファイルに保存</button>
+      <button id="bk-import" data-i18n="bk-import">ファイルから全部戻す</button>
+      <input type="file" id="bk-file" accept=".json,application/json" hidden>
+    </div>
+    <div class="dim" id="bk-state"></div>
+  </div>
+  <div class="panel">
+    <h2 data-i18n="stock-title">純正の状態に戻す</h2>
+    <p class="dim" data-i18n="stock-lead">上の 2 と同じ手順で書き込みモードにしてから、このボタンを押してください。Keychron 純正のファームウェアに戻ります。</p>
+    <p class="dim" id="k2stock" data-i18n="k2stock" hidden>K2 HE は、Keychron 公式が配っているファームウェア（PID 0x0E24 用）を読み込んで書き込みます。</p>
+    <div class="bar">
+      <button id="flash-stock" data-i18n="flash-stock">純正の状態に戻す</button>
+      <button id="stock-pick" data-i18n="stock-pick" hidden>ダウンロードしたファイルを選ぶ</button>
+      <input type="file" id="stock-file" accept=".bin" hidden>
+      <span class="dim" id="stockname"></span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 使い方 ================= -->
+<section class="view" id="view-help" hidden>
+  <div class="panel note">
+    <h2 class="big" data-i18n="howto">使い方</h2>
+    <p data-i18n="lead">Keychron K8 HE・K2 HE の MIDI モードで、どのキーをパッドにするか決めるページです。
+ファームウェアの書き込み直しは不要で、変更はキーボード本体に保存されます。</p>
+    <ol>
+      <li data-i18n="u1">キーボードを<strong>有線モード</strong>にして、USBでつなぐ</li>
+      <li data-i18n="u2">「キーボードを接続」を押して、一覧から Keychron K8 HE（または K2 HE）を選ぶ</li>
+      <li data-i18n="u3">キーをクリックして、音を割り当てる（または文字入力のままにする）</li>
+      <li data-i18n="u4">キーボード側で <code>Fn + Esc</code> を0.3秒ほど押したままにすると、MIDIモードと通常のキーボードモードが切り替わります</li>
+      <li data-i18n="u5">MIDIモードに入った瞬間、<strong>割り当てたキーが1秒だけ光ります</strong>。そのあいだは <strong>Caps Lock のランプが2秒ごとに一瞬光ります</strong>（光りっぱなしのときは Caps Lock がオンのときです）</li>
+    </ol>
+    <p class="dim" data-i18n="browsers">このページは Chrome・Edge で動きます（WebHID と WebUSB を使用）。Safari と Firefox では動きません。</p>
+  </div>
+</section>
+
+</main>
+<script type="module">
+import { Dfu } from "./dfu.js";
+
+const VID = 0x3434, USAGE_PAGE = 0xFF60;
+const MODELS = { 0x0E80: { key: "ansi", name: "US配列（ANSI）", en: "US layout (ANSI)" },
+                 0x0E81: { key: "iso",  name: "ISO配列",        en: "ISO layout" },
+                 0x0E82: { key: "jis",  name: "日本語配列（JIS）", en: "Japanese layout (JIS)" },
+                 /* K2 HE Special Edition. Same engine; its own wiring, so its own firmware. */
+                 0x0E24: { key: "k2ansi", name: "US配列（ANSI）", en: "US layout (ANSI)" } };
+/* What differs by model. The K2 HE's bottom row is one key shorter, which puts its
+ * Fn one column to the left; its sensors swing further, so its speeds read lower. */
+const BOARD = k => (k === "k2ansi" ? "K2 HE" : "K8 HE");
+const LAYOUT_TAG = k => (k === "k2ansi" ? "ANSI" : k.toUpperCase());
+const FN_COL = k => (k === "k2ansi" ? 10 : 11);
+const NO_FLASH = {};                   /* models this page offers no firmware for (none now) */
+/* Keychron has not published source for this board, so its stock firmware cannot be
+ * built here. It is read from Keychron's own file store when the button is pressed. */
+const STOCK_URL = { k2ansi: "https://cdn.shopify.com/s/files/1/0059/0630/1017/files/k2_he_v2_ansi_v1.0.3_2610121225.bin" };
+const STOCK_PAGE = "https://www.keychron.com/pages/firmware-and-json-files-of-the-keychron-he-series-keyboards";
+let stockBytes = null;                 /* a file the user picked instead, if that read failed */
+const VEL_TUNE = { k2ansi: { slow: 45, fast: 800 } };   /* that model's firmware defaults */
+const ROWS = 6, COLS = 16;
+/* レイヤー番号は 0:Mac 1:MacFn 2:Win 3:WinFn 4:カスタム 5:MIDIFn 6:ドラム 7:ピアノ。
+   カスタムが 4 番のままなのは、3モードになる前のファームの MIDI レイヤーがそこに
+   あったから。古いファーム（6レイヤー）につないだときはカスタムだけを編集する。 */
+const MODE_LAYER = { drum: 6, piano: 7, custom: 4 };
+const MODE_KEYS  = ["drum", "piano", "custom"];
+let mode       = "drum";
+let midiLayer  = MODE_LAYER.drum;
+let layerCount = 8;
+const PAD_FIRST = 0x7E40;              // パッドのキーコードの基準値
+const KC_TRNS = 0x0001;                // 文字入力のまま（下のレイヤーを透かす）
+const CMD_GET_BUFFER = 0x12, CMD_SET_KEYCODE = 0x05;
+
+/* Fn on the MIDI layers is MO(5): the key that reaches Fn+F11 (panic) and the other
+ * MIDI-mode shortcuts. It is not a key to put a note on. "All keys as pads" used to
+ * do exactly that, and turning it back wrote "transparent", not MO(5) -- the Fn layer
+ * was gone until the firmware was installed again. The page leaves this key alone
+ * now, and puts MO(5) back where an earlier version of the page took it away. */
+const MO_MIDI_FN = 0x5225;
+const isFnKey = k => !!k && k.m[0] === 5 && k.m[1] === FN_COL(model);
+const fnIndex = () => LAYOUT.findIndex(isFnKey);
+const fnRaw = {};                      /* MIDI layer -> keycode found on its Fn key */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pad2 = v => String(v).padStart(2, "0");
+
+const IS_WIN = /Windows/.test(navigator.userAgent);   /* 書き込みの前にドライバの準備が要るのは Windows だけ */
+let midiFw = true;                     /* false = the keyboard answers like one that has no MIDI firmware (stock) */
+const FW_LATEST = 14;                  /* the firmware this page ships: 14 = v1.4 */
+let fwVersion = 0;                     /* 0 = older than v1.3 (those cannot say) */
+const fwName = v => `v${Math.floor(v / 10)}.${v % 10}`;
+
+const undoStack = [];                  /* single-key edits, newest last */
+let debugOn = false;                   /* we asked the keyboard for its speed readout */
+let settingsSeq = 0;                   /* bumped by every settings change made here */
+let offered = null;                    /* a kept copy of the settings, waiting for yes/no */
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteName = n => NAMES[n % 12] + (Math.floor(n / 12) - 2);   // 36 = C1（Ableton表記）
+
+/* ピアノ配列。実際の鍵盤と同じで、白鍵がホーム段、黒鍵がその1段上。
+ * A がド（C3）、W がド#、S がレ。白鍵が A S D F G H J K L ; : ]、
+ * 黒鍵が W E T Y U O P [ に乗る（C3〜G4）。ミ-ファ と シ-ド の間は空ける。 */
+const PRESET_PIANO = {
+  "A": 60, "S": 62, "D": 64, "F": 65, "G": 67, "H": 69,
+  "J": 71, "K": 72, "L": 74, ";": 76, ":": 77, "]": 79,   /* 白鍵 */
+  "W": 61, "E": 63, "T": 66, "Y": 68, "U": 70,
+  "O": 73, "P": 75, "[": 78,                               /* 黒鍵 */
+};
+
+/* 16キー配列。TAB譜と同じ4x4で、左下が C1、右へ・上へと上がる */
+const PRESET_GRID = {
+  "Z": 36, "X": 37, "C": 38, "V": 39,
+  "A": 40, "S": 41, "D": 42, "F": 43,
+  "Q": 44, "W": 45, "E": 46, "R": 47,
+  "1": 48, "2": 49, "3": 50, "4": 51,
+};
+
+/* FingerDrum 配列。右手の4x4が 1〜16（C1〜D#2）、左手の4x4が 17〜32（E2〜G3）。
+ * どちらも下の段から上へ、左から右へ。 */
+const PRESET_16 = {
+  /* スペースは入れない。DAW の再生停止に使うので普通のキーのまま残す */
+  "N": 36, "M": 37, ",": 38, ".": 39,          /* 右手 1-4   */
+  "J": 40, "K": 41, "L": 42, ";": 43,          /* 右手 5-8   */
+  "U": 44, "I": 45, "O": 46, "P": 47,          /* 右手 9-12  */
+  "8": 48, "9": 49, "0": 50, "-": 51,          /* 右手 13-16 */
+  "Z": 52, "X": 53, "C": 54, "V": 55,          /* 左手 17-20 */
+  "A": 56, "S": 57, "D": 58, "F": 59,          /* 左手 21-24 */
+  "Q": 60, "W": 61, "E": 62, "R": 63,          /* 左手 25-28 */
+  "1": 64, "2": 65, "3": 66, "4": 67,          /* 左手 29-32 */
+}
+
+let LAYOUT = [];   /* キーの位置・ラベル・マトリクス座標（公式のキーボード定義から生成） */
+let device = null;
+let notes = [];          // LAYOUT と同じ並び。-1 = 文字入力のまま
+let saved = [];          // キーボードから読んだ内容（差分を出すため）
+let selected = -1;
+let midiOn = false;
+
+const $ = id => document.getElementById(id);
+const say = (t, c) => { $("msg").className = c || ""; $("msg").textContent = t; };
+
+/* ---------- 説明文はたたんでおく ---------- */
+/* 画面を見た瞬間に文字が多いと読む気が失せるので、説明は「？」を押した人だけに見せる */
+const HELP_KEYS = ["modehint", "passhint", "s1hint", "edithint", "presethint", "savehint", "rechint",
+                   "feelhint", "h-fast", "h-curve", "h-slow", "h-on", "h-gap", "h-off"];
+
+function foldHelp() {
+  for (const key of HELP_KEYS) {
+    const el = document.querySelector(`[data-i18n="${key}"]`);
+    if (!el || el.closest("details.help")) continue;
+    const d = document.createElement("details");
+    d.className = "help";
+    const sum = document.createElement("summary");
+    sum.dataset.help = "1";
+    d.appendChild(sum);
+    el.parentNode.insertBefore(d, el);
+    d.appendChild(el);
+  }
+  setHelpLabels();
+}
+
+function setHelpLabels() {
+  document.querySelectorAll("summary[data-help]").forEach(s2 => {
+    s2.textContent = T("？ 説明", "? what this does");
+  });
+}
+
+/* ---------- 日本語 / English ---------- */
+const EN = {
+  title: "K8 HE / K2 HE Pad Layout Tool",
+  lead: "Decide which keys become pads in MIDI mode on the Keychron K8 HE or K2 HE. " +
+        "No re-flashing needed — changes are stored in the keyboard itself.",
+  s1: "1. Which keyboard",
+  "m-ansi": "US layout (ANSI)", "m-iso": "ISO layout", "m-jis": "Japanese layout (JIS)",
+  untested: " / untested", tested: " / verified",
+  "m-k2": "K2 HE (US layout)",
+  k2note: "On the K2 HE, only units whose product ID (PID) is <strong>0E24</strong> are supported. With the MIDI firmware installed you can <strong>still use it as a wireless keyboard</strong> (confirmed over Bluetooth). MIDI is sent only while it is connected with a USB cable.",
+  s1hint: "If there is a ¥ key on the number row it is the JIS layout; if the Enter key is tall it is ISO. " +
+          "Connecting the keyboard detects this automatically.",
+  s2: "2. Install the firmware (only needed once)",
+  w1: "<strong>This is not official Keychron firmware.</strong> Use it at your own risk.",
+  w2: "Installing it <strong>resets the settings stored in the keyboard</strong> (key mapping, lighting, actuation). " +
+      "This page keeps a copy of the pad layout, the velocity settings and the lighting, and can put them back afterwards " +
+      "(connect the keyboard to this page once before you install).",
+  w3: "<strong>Verified on macOS and on Windows 11 (Chrome).</strong> Windows needs a one-time driver setup before installing (see “On Windows, do this first” below). The models verified on real hardware are the K8 HE Japanese layout and the K2 HE (US layout, PID 0E24).",
+  f1: "Set the switch on the back to <strong>Cable</strong> and unplug the USB cable",
+  f2: "<strong>Hold Esc</strong> while plugging the cable back in, and keep holding for about 3 seconds (the lights stay off)",
+  f3: "Press a button below and pick <strong>STM32 BOOTLOADER</strong>",
+  s2b: "If STM32 BOOTLOADER does not show up when you hold Esc",
+  "win-sum": "On Windows, do this first (one time only)",
+  "win-lead": "On Windows, Chrome needs a driver called <strong>WinUSB</strong> to talk to the keyboard in install mode. Windows does not install it by itself, so set it up once. <span class=\"dim\">Not needed on a Mac. Connecting, playing and changing the layout work on Windows without it.</span>",
+  win1: "Download <a href=\"https://zadig.akeo.ie/\" target=\"_blank\" rel=\"noopener\"><strong>Zadig</strong></a>",
+  win2: "Put the keyboard in install mode as in step 2 above, and <strong>leave it plugged in</strong>",
+  win3: "Open Zadig. The list at the top shows <strong>STM32 BOOTLOADER</strong><br><span class=\"dim\">If it does not, tick <strong>Options → List All Devices</strong> in the menu and pick it from the list</span>",
+  win4: "<strong>Check</strong> that the USB ID reads <strong>0483</strong> and <strong>DF11</strong>",
+  win5: "Make sure the arrow is <strong>green</strong> and the driver to its right is <strong>WinUSB</strong>, then click <strong>Install Driver</strong>. It can take a couple of minutes",
+  win6: "When it is done, leave the keyboard plugged in and go on to “3. Install” below<br><span class=\"dim\">If it still does not show up in the list, unplug the keyboard and plug it in again in install mode</span>",
+  "win-must": "<strong>Please follow these</strong>",
+  winc1: "The list can also show <strong>other devices inside your computer</strong>, such as the camera or Bluetooth. Always pick <strong>STM32 BOOTLOADER</strong>. Installing the driver on another device stops that device from working",
+  winc2: "<strong>If the USB ID is anything other than 0483 / DF11, if the arrow is orange, or if you are asked to confirm changing a system driver, do not install.</strong> You could replace the driver of the keyboard itself and lose the ability to type",
+  winc3: "If STM32 BOOTLOADER is still missing with List All Devices ticked, the keyboard is not in install mode. Do not install anything; start again from “2. Put it in install mode”",
+  winc4: "This driver is only used in install mode. <strong>It does not affect normal use as a keyboard.</strong> You only do this once; after that, installing just works",
+  "win-env": "Checked with: Windows 11 Pro 24H2, Chrome 159, Zadig 2.9, K8 HE Japanese layout",
+  r0: "<strong>On Windows</strong>, if the list that opens says no compatible devices were found, the driver is missing. Do “On Windows, do this first” just below.",
+  r1: "Holding Esc while plugging in <strong>relies on the keys being read</strong>, so it will not work once the keys have stopped responding.",
+  r2: "<strong>Pull off the space bar keycap and you will find a small reset button to the left of its switch.</strong> Holding that while you plug the cable in works even when no key responds at all. You do not have to open the case, and nothing needs soldering.",
+  r3: "The button is small, so something thin like a toothpick helps. If holding it while plugging in does not work, try plugging in first and then holding it for about two seconds.",
+  "flash-midi": "Turn it into a MIDI controller", "flash-stock": "Put the stock firmware back",
+  s3: "3. Set up the pads and velocity",
+  connect: "Connect keyboard", notconnected: "not connected", switchkb: "Pick another keyboard",
+  selkey: "Selected key:", note: "Note", octave: "Octave",
+  "semi-down": "− semitone", "semi-up": "+ semitone", totype: "Leave it as a normal key",
+  "write-one": "Write this key",
+  "k-type": "Sends", "t-note": "a note", "t-cc": "a control change (CC)",
+  "k-mode": "Behaviour", "m-gate": "while held (gate)", "m-toggle": "flips on each hit (toggle)",
+  midiin: "MIDI in", "tpl-save": "Save under this name (in this browser)",
+  keyrange: "Velocity range for this key", "k-clear": "Follow the overall range",
+  globalrange: "Overall velocity range",
+  globalrangehint: "keys without a range of their own use this one",
+  edithint: "Click a key in the picture, then pick a note and octave. C1 is the bottom left of a Drum Rack. " +
+            "<strong>While the keyboard is connected, changes here are sent to it straight away. " +
+            "Backspace clears the selected key. Drag a pad to move it; drop it on a key that already has a note to swap them, " +
+            "or hold Option while dragging to copy.</strong> Green keys are pads, grey keys still type.",
+  presets: "Presets",
+  "p-grid": "16-key grid", "p-piano": "Piano layout", "p-16": "FingerDrum",
+  "p-all": "Every key a pad", "p-none": "Back to typing",
+  "oct-down": "Everything down an octave", "oct-up": "Everything up an octave",
+  modes: "Mode to edit", "m-drum": "Drum", "m-piano": "Piano", "m-custom": "Custom",
+  modehint: "On the keyboard, <strong>Fn+1</strong> picks drum, <strong>Fn+2</strong> piano and " +
+            "<strong>Fn+3</strong> custom (press both keys all the way down and hold for about 0.3 s). " +
+            "This page reads and writes the mode picked here.",
+  entermidi: "Switch to MIDI mode",
+  passthru: "Keys with no note on them still work as a normal keyboard",
+  passhint: "Turn this off and MIDI mode is an instrument and nothing else: only the pads respond, " +
+            "so nothing you play can end up as text. On the keyboard it is <strong>Fn+4</strong> " +
+            "(two white blinks = on, two red = off).",
+  presethint: "Straight after flashing, <strong>drum</strong> holds the FingerDrum layout, <strong>piano</strong> " +
+              "a piano layout, and <strong>custom</strong> starts as a copy of drum.<br>" +
+              "<strong>16-key grid</strong>: a 4x4 like a drum rack page. Z is C1, going right and up (one hand covers it all).<br>" +
+              "<strong>Piano layout</strong>: laid out like a real keyboard, white keys on the home row and black keys " +
+              "one row up. A is C3, W is C#3, S is D3. White keys on A S D F G H J K L ; : ], " +
+              "black keys on W E T Y U O P [ (C3 to G4).<br>" +
+              "<strong>FingerDrum</strong>: the right hand 4x4 (NM,. / JKL; / UIOP / 890-) covers C1 to D#2, " +
+              "the left hand 4x4 (ZXCV / ASDF / QWER / 1234) covers E2 to G3.<br>" +
+              "Keys with no note on them still type as usual, and so do space, the arrows and the modifiers.<br>" +
+              "If the drum rack does not line up, nudge it with “Everything up/down an octave”.",
+  save: "Saving a layout", name: "Name",
+  export: "Save to a file", import: "Load from a file",
+  savehint: "Save the current layout as a JSON file. The name goes into the file name and the file itself. " +
+            "After loading one, press “Write to keyboard” to apply it.",
+  write: "Write to keyboard",
+  record: "Velocity", "k-vel": "velocity", "k-speed": "key speed", "k-pad": "pad",
+  "rec-stopped": "hits are recorded as you play", "rec-clear": "Clear",
+  nohits: "Nothing recorded yet",
+  rechint: "Across is how fast you hit the key (further right is faster, so harder); up is how loud the note is. " +
+           "Keys you hit also flash yellow in the picture.",
+  feel: "How the velocity responds", "p-fixed": "Fixed velocity",
+  feelhint: "Soft = even light hits come out loud. Hard = you have to hit firmly to get loud. " +
+            "Linear = straight in proportion to how fast you hit. Fixed = always 127, no matter how you hit. " +
+            "Fine-tune with the sliders below after picking one. " +
+            "If none of them fit, move the “Reaching maximum” slider below.",
+  "l-fast": "Reaching maximum", "e-hard": "hard to reach", "e-easy": "easy to reach",
+  "h-fast": "Sets how hard you have to hit to reach the loudest note (127). " +
+            "The further right, the easier a light hit reaches 127.",
+  "l-curve": "Middle of the range", "e-loud": "comes out loud", "e-quiet": "comes out quiet",
+  "h-curve": "To the left, ordinary hits come out louder. To the right, you have to hit firmly before it gets loud.",
+  "l-slow": "Sensitivity to soft hits", "e-dull": "dull", "e-sens": "sensitive",
+  "h-slow": "The further right, the more detail you get in very soft hits.",
+  depth: "Trigger depth (you can usually leave this alone)",
+  "l-on": "How far down it sounds", "e-shallow": "shallow (light touch)", "e-deep": "deep (fewer accidents)",
+  "h-on": "Shallower means a lighter touch and a faster response, but the keyboard has less distance to measure the speed over, " +
+          "so the velocity gets coarser. Deeper is the other way round.",
+  "l-gap": "Where the speed starts being measured",
+  "h-gap": "The time it takes to travel from here to the trigger depth is what decides the velocity. " +
+           "Too shallow and it starts measuring when you merely rest a finger on the key.",
+  "l-off": "Where the note stops",
+  "h-off": "Letting the key come back up past this point sends the note off. For drum sounds there is usually no reason to change it.",
+  "v-save": "Save to keyboard", "v-reset": "Back to defaults",
+  "v-hint": "Moving a slider takes effect on the keyboard straight away. Play, see how it feels, " +
+            "and press “Save to keyboard” when you like it — otherwise it goes back when you unplug.",
+  howto: "How to use this page",
+  u1: "Set the keyboard to <strong>wired mode</strong> and plug in the USB cable",
+  u2: "Press “Connect keyboard” and pick Keychron K8 HE (or K2 HE) from the list",
+  u3: "Click a key and give it a note (or leave it typing)",
+  u4: "On the keyboard, hold <code>Fn + Esc</code> for about 0.3 seconds to switch between MIDI mode and the normal keyboard",
+  u5: "The moment MIDI mode comes on, <strong>the keys you assigned light up for a second</strong>. While it is on, <strong>the Caps Lock lamp blips once every two seconds</strong> (a lamp that stays on is Caps Lock itself).",
+  browsers: "This page works in Chrome and Edge (it uses WebHID and WebUSB). Safari and Firefox cannot run it.",
+};
+
+let lang = "ja";
+Object.assign(EN, {
+  "t-pads": "Pad layout", "t-feel": "Velocity", "t-setup": "Firmware", "t-help": "How to use",
+  revert: "Discard",
+  "nk-title": "Connect the keyboard",
+  "nk-1": "Set the switch on the back to <strong>Cable</strong> and plug in the USB cable",
+  "nk-2": "Press the button below and pick <strong>Keychron K8 HE</strong> (or <strong>Keychron K2 HE</strong>) from the list (it connects by itself from the second time on)",
+  "nk-setup": "No MIDI firmware on the keyboard yet? Go here",
+  modes: "Mode", "lg-pad": "pad", "lg-type": "types as usual",
+  totype: "Remove the pad (back to typing)",
+  editrule: "Picking a note writes it to the keyboard straight away. There is no write button. Backspace also removes the selected pad.",
+  edithint: "C1 is the bottom left of a Drum Rack. Drag a pad to move it; drop it on a key that already has a note " +
+            "to swap them, or hold Option while dragging to copy. When the same note sits on more than one key, " +
+            "its name gets a red wavy underline.",
+  more: "Fine settings for this key only (velocity range, CC, toggle)",
+  "feel-off": "Connect the keyboard to load its current settings. Until then, moving things only changes the page.",
+  "v-hint": "Changes take effect on the keyboard straight away and are saved automatically. Play as you adjust.",
+  record: "Hit to check",
+  s2: "Install or update the MIDI firmware",
+  "setup-lead": "This turns the keyboard into a MIDI controller. Updating to a newer version works the same way.",
+  undo: "Undo the last change",
+  "restore-yes": "Put them back", "restore-no": "Do not use them",
+  "bk-title": "Keep your settings across an update",
+  "bk-lead": "Installing firmware erases the layout and settings inside the keyboard. While the keyboard is connected, " +
+             "this page keeps a copy of the layout (all three modes), the velocity settings and the lighting by itself. Connect again " +
+             "after installing and a “Put them back” button appears at the top. To move to another computer or " +
+             "browser, save them to a file.",
+  "bk-export": "Save all settings to a file", "bk-import": "Restore everything from a file",
+  s1: "1. Which keyboard",
+  s1do: "Plug it in normally and press “Connect keyboard” at the top. The right model is picked automatically.",
+  s2a: "2. Put it in install mode",
+  s2c: "3. Install",
+  "stock-title": "Back to stock firmware",
+  k2stock: "For the K2 HE, this loads the firmware Keychron itself offers (the one for PID 0x0E24) and installs it.",
+  "stock-pick": "Pick the downloaded file",
+  "stock-lead": "Put the keyboard in install mode as in step 2 above, then press this button. It restores Keychron's own firmware.",
+});
+const JA = {};   /* 最初に出ている日本語をそのまま控えておく */
+document.querySelectorAll("[data-i18n]").forEach(el => { JA[el.dataset.i18n] = el.innerHTML; });
+
+/* 文中で使う短い文言。T("日本語", "English") で今の言語の方を返す */
+const T = (ja, en) => (lang === "en" ? en : ja);
+
+function setLang(next) {
+  lang = next;
+  document.documentElement.lang = next;
+  const dict = next === "en" ? EN : JA;
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const v = dict[el.dataset.i18n];
+    if (v !== undefined) el.innerHTML = v;
+  });
+  $("lang-ja").classList.toggle("on", next === "ja");
+  $("lang-en").classList.toggle("on", next === "en");
+  try { localStorage.setItem("k8he-lang", next); } catch (e) {}
+  $("setname").placeholder = T("配置の名前", "Layout name");
+  setHelpLabels();
+  refreshTexts();
+}
+
+/* 画面に出したままの動的な文言を、言語に合わせて出し直す */
+let connLost = false;
+function reflectConn() {
+  const found = device && MODELS[device.productId];
+  $("state").textContent = found
+    ? T(`接続中: ${device.productName}（${found.name}）`, `connected: ${device.productName} (${found.en})`)
+    : connLost ? T("未接続（キーボードが外れました）", "not connected (the keyboard went away)")
+               : T("未接続", "not connected");
+  $("state").className = found ? "" : "dim";
+}
+
+/* ---------- タブ ---------- */
+const TABS = ["pads", "feel", "setup", "help"];
+function showTab(t) {
+  if (!TABS.includes(t)) t = "pads";
+  for (const k of TABS) $("view-" + k).hidden = k !== t;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  try { history.replaceState(null, "", "#" + t); } catch (e) {}
+  if (t === "feel" && typeof drawCurve === "function") { try { drawCurve(); } catch (e) {} }
+  debugSync();
+}
+document.querySelectorAll("#tabs button").forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+$("go-setup").onclick = () => showTab("setup");
+$("connect2").onclick = () => $("connect").click();
+
+function refreshTexts() {
+  try { reflectConn(); reflectFw(); reflectRestore(); reflectBackup(); } catch (e) { /* not set up yet during start-up */ }
+  if (typeof setModel === "function") setModel(model);
+  if (typeof updateStats === "function") updateStats();
+  if (typeof reflectVel === "function") reflectVel();
+  if (typeof sync === "function" && LAYOUT.length) sync();
+  try { reflectKbMode(); } catch (e) { /* not set up yet during start-up */ }
+}
+
+$("lang-ja").onclick = () => setLang("ja");
+$("lang-en").onclick = () => setLang("en");
+
+const keyAt = (r, c) => LAYOUT.findIndex(k => k.m[0] === r && k.m[1] === c);
+
+/* ---------- キーボードの種類 ---------- */
+let model = "jis";
+
+/* つないだキーボードから読み取った種類。書き込む前の照合に使う。
+ * DFUに入れるにはUSBを抜くので、そのあいだ device は消える。だから覚えておく。 */
+let detectedModel = null;
+try { detectedModel = localStorage.getItem("k8he_detected") || null; } catch (e) {}
+
+const MODEL_NAME = k => T({ ansi: "US配列（ANSI）", iso: "ISO配列", jis: "日本語配列（JIS）", k2ansi: "K2 HE（US配列）" }[k],
+                          { ansi: "US (ANSI)", iso: "ISO", jis: "Japanese (JIS)", k2ansi: "K2 HE (US)" }[k]);
+
+function setModel(key) {
+  model = key;
+  LAYOUT = LAYOUTS[key];
+  document.querySelectorAll("#models button").forEach(b => b.classList.toggle("on", b.dataset.m === key));
+  $("flashtarget").textContent = NO_FLASH[key]
+    ? T("K2 HE 用のファームウェアは、このページからはまだ書き込めません", "Firmware for the K2 HE cannot be installed from this page yet")
+    : T({ ansi: "US配列", iso: "ISO配列", jis: "日本語配列", k2ansi: "K2 HE（US配列）" }[key] + " 用",
+        "for the " + { ansi: "US (ANSI)", iso: "ISO", jis: "Japanese (JIS)", k2ansi: "K2 HE (US)" }[key] + " layout");
+  $("flash-midi").disabled = !!NO_FLASH[key];
+  $("k2note").hidden = key !== "k2ansi";
+  $("k2stock").hidden = !STOCK_URL[key];
+  $("stock-pick").hidden = true;
+  stockBytes = null; $("stockname").textContent = "";
+  $("flash-stock").disabled = !!NO_FLASH[key];
+  if (notes.length !== LAYOUT.length) { notes = new Array(LAYOUT.length).fill(-1); saved = notes.slice(); }
+  if (keyRange.length !== LAYOUT.length) keyRange = blankRanges();
+  if (keyFlags.length !== LAYOUT.length) keyFlags = LAYOUT.map(() => 0);
+  selected = -1;
+  draw();
+}
+
+document.querySelectorAll("#models button").forEach(b => { b.onclick = () => setModel(b.dataset.m); });
+
+/* ---------- ファームウェアの書き込み ---------- */
+async function flash(kind) {
+  const btns = [$("flash-midi"), $("flash-stock")];
+  btns.forEach(b => b.disabled = true);
+  const note = (t, c) => { $("flashmsg").className = c || "dim"; $("flashmsg").textContent = t; };
+  const fill = v => { $("flashfill").style.width = Math.round(v * 100) + "%"; };
+  { const home = $(kind === "STOCK" ? "flash-stock" : "flash-midi").closest(".bar"); home.after($("flashbar")); $("flashbar").after($("flashmsg")); }   /* 押したボタンのすぐ下に出す */
+  $("flashbar").hidden = false;                      /* やり直すときは出し直す */
+  try {
+    if (NO_FLASH[model]) throw new Error(T("K2 HE 用のファームウェアは、このページからはまだ書き込めません",
+      "Firmware for the K2 HE cannot be installed from this page yet"));
+    if (!navigator.usb) throw new Error(T("このブラウザでは書き込めません（Chrome か Edge を使ってください）",
+      "This browser cannot install firmware — use Chrome or Edge"));
+    /* 種類を間違えると、キーが読めなくなってDFUにも入れなくなることがある。
+     * つないだときにPIDから分かるので、食い違っていたら書かせない。
+     * 純正に戻す側は止めない -- 間違えて書いてしまった人の、唯一の戻り道だから。 */
+    if (detectedModel && detectedModel !== model) {
+      throw new Error(T(
+        `つないだキーボードは${MODEL_NAME(detectedModel)}ですが、${MODEL_NAME(model)}用を書き込もうとしています。上の「1. キーボードの種類」を選び直してください。`,
+        `The keyboard you connected is the ${MODEL_NAME(detectedModel)} one, but this would install firmware for the ${MODEL_NAME(model)} layout. Pick the right one under “1. Which keyboard”.`));
+    }
+    if (!detectedModel && kind === "MIDI") {
+      throw new Error(T(
+        "先に「キーボードを接続」を押してください。種類を取り違えたまま書き込むと、元に戻せなくなることがあります。",
+        "Press “Connect keyboard” first. Installing firmware for the wrong model can leave the keyboard with no way back."));
+    }
+
+    fill(0);
+    note(T("ファームウェアを読み込んでいます…", "Loading the firmware…"));
+    /* firmware/ に置いても、同じ階層に置いても読めるようにしておく */
+    let firmware;
+    if (kind === "STOCK" && STOCK_URL[model]) {
+      firmware = stockBytes;
+      if (!firmware) {
+        const r = await fetch(STOCK_URL[model]).catch(() => null);
+        const b = r && r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+        if (!b || !looksLikeFirmware(b)) {
+          $("stock-pick").hidden = false;
+          throw new Error(T("Keychron 公式のファイルを読み込めませんでした。公式のページ（" + STOCK_PAGE + "）の「K2 HE ANSI Firmware」から PID 0x0E24 の行のファイルをダウンロードして、「ダウンロードしたファイルを選ぶ」で選んでから、もう一度押してください。",
+                            "Could not load Keychron's file. Download the file in the PID 0x0E24 row under “K2 HE ANSI Firmware” on Keychron's page (" + STOCK_PAGE + "), pick it with “Pick the downloaded file”, then press this again."));
+        }
+        firmware = b;
+      }
+    } else {
+      const file = `k8he_${model}_${kind}.bin`;
+      let res = await fetch(`firmware/${file}`, { cache: "no-store" }).catch(() => null);
+      if (!res || !res.ok) res = await fetch(file, { cache: "no-store" }).catch(() => null);
+      if (!res || !res.ok) throw new Error(T("ファームウェアのファイルが見つかりません", "The firmware file is missing"));
+      firmware = new Uint8Array(await res.arrayBuffer());
+    }
+
+    note(T("キーボードを選んでください…", "Pick the keyboard…"));
+    const dfu = await Dfu.request();
+    dfu.onProgress = (phase, v) => {
+      fill(phase === "erase" ? v * 0.2 : 0.2 + v * 0.8);
+      if (phase === "erase") note(T("古いデータを消しています…", "Erasing the old firmware…"));
+      else if (phase === "write") note(T(`書き込んでいます… ${Math.round(v * 100)}%`, `Writing… ${Math.round(v * 100)}%`));
+    };
+    /* From here on the keyboard's own copy of the layout is being erased. Mark the
+       copy we hold as "to be offered back", so the next connect does not replace it
+       with the factory defaults it is about to read. */
+    try { if (loadSnap()) localStorage.setItem(pendKey(), "1"); } catch (e) {}
+    await dfu.open();
+    await dfu.flash(firmware);
+    await dfu.close();
+    /* 終わったらバーは消して、はっきり分かる文字だけ残す */
+    $("flashbar").hidden = true;
+    fill(0);
+    note(kind === "MIDI"
+      ? T("書き込み完了。Fn+Esc を長押しするとMIDIモードになります。" +
+          (loadSnap() ? "「キーボードを接続」を押すと、前の配置と設定を戻すボタンが上に出ます。" : ""),
+          "Done. Hold Fn+Esc on the keyboard to switch to MIDI mode." +
+          (loadSnap() ? " Press “Connect keyboard” and a button to put your layout and settings back appears at the top." : ""))
+      : T("書き込み完了。純正の状態に戻りました。", "Done. The stock firmware is back."), "done");
+  } catch (e) {
+    const m = e.message || String(e);
+    if (m.includes("No device selected") && IS_WIN) $("windows-d").open = true;
+    note(m.includes("No device selected")
+      ? (IS_WIN
+        ? T("キーボードが選ばれませんでした。一覧に「対応デバイスが見つかりませんでした。」と出た場合は、Windows のドライバがまだ入っていません。上の「Windows の方は、ここで準備」を行ってから、もう一度押してください。",
+            "No keyboard was picked. If the list said no compatible devices were found, the Windows driver is not installed yet. Do “On Windows, do this first” above, then press the button again.")
+        : T("キーボードが選ばれませんでした。Escを押しながらUSBを挿し直して、もう一度押してください。",
+            "No keyboard was picked. Replug the cable while holding Esc, then press the button again."))
+      : T("書き込めませんでした: ", "Could not install it: ") + m, "err");
+  }
+  btns.forEach(b => b.disabled = !!NO_FLASH[model]);
+}
+$("flash-midi").onclick = () => flash("MIDI");
+$("flash-stock").onclick = () => flash("STOCK");
+
+/* A firmware file the user downloaded from Keychron. Only the shape is checked:
+ * a program for this chip starts with its stack address (in RAM) and its start
+ * address (in flash), and has to fit in the 256 KB the chip holds. */
+function looksLikeFirmware(b) {
+  if (b.length < 32 * 1024 || b.length > 256 * 1024) return false;
+  const w = i => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
+  const sp = w(0), reset = w(4);
+  return sp >= 0x20000000 && sp <= 0x20010000 && reset >= 0x08000000 && reset < 0x08040000 && (reset & 1) === 1;
+}
+$("stock-pick").onclick = () => $("stock-file").click();
+$("stock-file").onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  const b = new Uint8Array(await f.arrayBuffer());
+  if (!looksLikeFirmware(b)) {
+    stockBytes = null;
+    $("stockname").textContent = T(`${f.name} はファームウェアのファイルではないようです（.bin を選んでください）`,
+                                   `${f.name} does not look like a firmware file (pick the .bin)`);
+  } else {
+    stockBytes = b;
+    $("stockname").textContent = T(`${f.name} を書き込みます`, `${f.name} will be installed`);
+  }
+};
+
+/* ---------- 通信 ---------- */
+let askChain = Promise.resolve();
+function ask(bytes, timeout = 1000) {
+  const run = () => askRaw(bytes, timeout);
+  const p = askChain.then(run, run);
+  askChain = p.catch(() => {});
+  return p;
+}
+/* How many leading bytes of the reply must equal the request. Three is enough for
+ * most, but every per-key read starts with the same three bytes, so with a second
+ * program on the same keyboard (another tab, Keychron Launcher) the answer for a
+ * different key could be taken for ours. Those echo the row and column too. */
+function matchLen(bytes) {
+  const c = bytes[0];
+  if (c === CMD_GET_BUFFER || c === CMD_SET_KEYCODE || c === 0x04) return 4;
+  if ((c === CMD_GET_VALUE || c === CMD_SET_VALUE) && bytes[1] === VEL_CHANNEL &&
+      (bytes[2] === VEL.KEYRANGE || bytes[2] === VEL.KEYFLAGS)) return 5;
+  return 3;
+}
+function askRaw(bytes, timeout = 1000) {
+  return new Promise((resolve, reject) => {
+    const onReport = e => {
+      const r = new Uint8Array(e.data.buffer);
+      /* Only the answer to THIS request. The keyboard also speaks unasked -- it
+         reports 0xA3 + layer whenever the default layer changes, i.e. on every
+         mode switch -- and taking that for the reply would leave every later
+         request reading the answer to the one before it. */
+      /* VIA echoes the request's header back, so compare up to three bytes of
+         it: another page talking to the same keyboard (Keychron Launcher in
+         the next tab, say) gets its replies broadcast to us as well. */
+      const n = Math.min(matchLen(bytes), bytes.length);
+      let mine = r[0] === bytes[0] || r[0] === 0xFF;
+      for (let i = 1; i < n && mine; i++) mine = r[i] === bytes[i];
+      if (!mine) return;
+      device.removeEventListener("inputreport", onReport);
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const timer = setTimeout(() => {
+      device.removeEventListener("inputreport", onReport);
+      reject(new Error(T("キーボードから応答がありません","The keyboard is not answering")));
+    }, timeout);
+    device.addEventListener("inputreport", onReport);
+    const out = new Uint8Array(32);
+    out.set(bytes.slice(0, 32));
+    device.sendReport(0, out).catch(err => {
+      device.removeEventListener("inputreport", onReport);
+      clearTimeout(timer); reject(err);
+    });
+  });
+}
+
+async function readMidiLayer(layer = midiLayer) {
+  const base = layer * ROWS * COLS * 2;
+  const total = ROWS * COLS * 2, chunk = 28;
+  const buf = new Uint8Array(total);
+  for (let off = 0; off < total; off += chunk) {
+    const n = Math.min(chunk, total - off);
+    const a = base + off;
+    const r = await ask([CMD_GET_BUFFER, (a >> 8) & 0xFF, a & 0xFF, n]);
+    buf.set(r.slice(4, 4 + n), off);
+  }
+  return LAYOUT.map(k => {
+    const i = k.m[0] * COLS + k.m[1];
+    const kc = (buf[i * 2] << 8) | buf[i * 2 + 1];
+    if (isFnKey(k)) { fnRaw[layer] = kc; return -1; }     /* never a pad on this page */
+    return kc >= PAD_FIRST && kc <= PAD_FIRST + 127 ? kc - PAD_FIRST : -1;
+  });
+}
+
+/* ---------- 表示 ---------- */
+const U = 44, GAP = 4;   // キー1つ分の大きさ
+function draw() {
+  const b = $("board");
+  b.innerHTML = "";
+  let maxX = 0, maxY = 0;
+  const count = {};
+  notes.forEach(n => { if (n >= 0) count[n] = (count[n] || 0) + 1; });
+
+  LAYOUT.forEach((k, i) => {
+    const el = document.createElement("button");
+    const n = notes[i];
+    const own = keyRange[i] && (keyRange[i][0] || keyRange[i][1]);
+    el.className = "key" + (n >= 0 ? " pad" : "") + (i === selected ? " sel" : "") + (own ? " ownrange" : "")
+                 + (n >= 0 && count[n] > 1 ? " dup" : "");
+    el.style.left = (k.x * U) + "px";
+    el.style.top = (k.y * U) + "px";
+    el.style.width = (k.w * U - GAP) + "px";
+    el.style.height = (U - GAP) + "px";
+    const cc = (keyFlags[i] || 0) & FLAG_CC;
+    el.innerHTML = `<span class="lb">${k.lb}</span>` +
+                   (n >= 0 ? `<span class="nt">${cc ? "CC" + n : noteName(n)}</span>` : "");
+    const lockedKey = isFnKey(k);
+    if (lockedKey) el.classList.add("locked");
+    el.onclick = lockedKey
+      ? () => say(T("Fn は MIDI モードの操作に使うキーなので、パッドにはできません",
+                    "Fn runs the MIDI-mode shortcuts, so it cannot be a pad"))
+      : () => { selected = i; sync(); };
+    el.dataset.idx = i;
+
+    /* パッドはドラッグで動かせる。Option を押しながらだとコピー */
+    if (n >= 0) {
+      el.draggable = true;
+      el.ondragstart = ev => {
+        ev.dataTransfer.setData("text/plain", String(i));
+        ev.dataTransfer.effectAllowed = "copyMove";
+      };
+    }
+    el.ondragover = ev => {
+      ev.preventDefault();                      /* dropEffect はブラウザに決めさせる */
+      el.classList.add("over");
+    };
+    el.ondragleave = () => el.classList.remove("over");
+    el.ondrop = ev => {
+      ev.preventDefault();
+      el.classList.remove("over");
+      const from = parseInt(ev.dataTransfer.getData("text/plain"), 10);
+      if (lockedKey || !Number.isInteger(from) || from === i || notes[from] < 0) return;
+      /* macOS の Chrome では drop の altKey が取れないことがあるので、
+       * ブラウザが決めた dropEffect と、画面のスイッチも見る */
+      const copy = ev.altKey || altDown ||
+                   ev.dataTransfer.dropEffect === "copy";
+      const note = notes[from], here = notes[i];
+      undoStack.push({ layer: midiLayer,
+                       changes: copy ? [{ i, from: here }] : [{ i, from: here }, { i: from, from: note }] });
+      if (undoStack.length > 50) undoStack.shift();
+      notes[i] = note;
+      if (copy) {
+        say(T(`${LAYOUT[from].lb} の ${noteName(note)} を ${LAYOUT[i].lb} にコピーしました`, `Copied ${noteName(note)} from ${LAYOUT[from].lb} to ${LAYOUT[i].lb}`));
+      } else {
+        notes[from] = here;                 /* 入れ替え。空きキーなら移動になる */
+        say(here >= 0
+          ? T(`${LAYOUT[from].lb} と ${LAYOUT[i].lb} を入れ替えました（${noteName(note)} ⇄ ${noteName(here)}）`,
+              `Swapped ${LAYOUT[from].lb} and ${LAYOUT[i].lb} (${noteName(note)} ⇄ ${noteName(here)})`)
+          : T(`${LAYOUT[from].lb} の ${noteName(note)} を ${LAYOUT[i].lb} に移動しました`,
+              `Moved ${noteName(note)} from ${LAYOUT[from].lb} to ${LAYOUT[i].lb}`));
+      }
+      selected = i;
+      quietEdit = true;
+      sync();
+      pushQuietly($("msg").textContent);
+    };
+    b.appendChild(el);
+    maxX = Math.max(maxX, (k.x + k.w) * U);
+    maxY = Math.max(maxY, (k.y + 1) * U);
+  });
+  b.style.width = maxX + "px";
+  b.style.height = maxY + "px";
+
+  const pads = notes.filter(n => n >= 0).length;
+  const changed = notes.filter((n, i) => n !== saved[i]).length;
+  $("count").textContent = T(`パッド ${pads} 個`, `${pads} pad${pads === 1 ? "" : "s"}`);
+  /* A single-key edit is on its way to the keyboard already; only show the bar
+     for changes that really are waiting (presets, files, a failed send). */
+  const waiting = (quietEdit || pushing) ? 0 : changed;
+  $("pending").hidden = waiting === 0;
+  $("pendingtext").textContent = T(`まだキーボードに書き込んでいない変更が ${waiting} 個あります`,
+    `${waiting} change${waiting === 1 ? " is" : "s are"} not on the keyboard yet`);
+  $("write").disabled = changed === 0;
+}
+
+function sync() {
+  { const f = fnIndex(); if (f >= 0 && notes[f] !== -1) notes[f] = -1; }   /* presets, files: Fn stays Fn */
+  $("undo").disabled = !undoStack.length;
+  if (typeof reflectKeyRange === "function") reflectKeyRange();
+  if (typeof reflectKeyFlags === "function") reflectKeyFlags();
+  const n = selected >= 0 ? notes[selected] : -1;
+  const none = selected < 0;
+  $("selname").textContent = none ? T("キーボードの絵のキーをクリックしてください", "click a key in the picture")
+    : LAYOUT[selected].lb + (n >= 0 ? `（${noteName(n)}）` : T("（文字入力のまま）", " (types as usual)"));
+  $("selname").classList.toggle("none", none);
+  for (const id of ["namesel", "octsel", "dec", "inc", "k-min", "k-max", "k-clear", "k-type", "k-mode"]) $(id).disabled = none;
+  $("totype").disabled = none || n < 0;
+  if (n >= 0) {
+    $("namesel").value = String(n % 12);
+    $("octsel").value = String(Math.floor(n / 12) - 2);
+  } else {
+    $("namesel").value = "";   /* nothing assigned: leave the name unset */
+  }
+  draw();
+}
+
+/* ドラッグ中は drop の altKey が当てにならないので、キーの上げ下げを見ておく */
+let altDown = false;
+document.addEventListener("keydown", e => { if (e.key === "Alt") altDown = true; });
+document.addEventListener("keyup",   e => { if (e.key === "Alt") altDown = false; });
+window.addEventListener("blur", () => { altDown = false; });
+
+/* 1キーだけの変更は、その場でキーボードに書き込む（まとめて設定は手動のまま） */
+let pushing = false;
+let quietEdit = false;      /* an edit that pushEdits is about to send by itself */
+function pushQuietly(label) {
+  quietEdit = true;
+  return pushEdits(label).finally(() => { quietEdit = false; draw(); });
+}
+let pushLabel = "";
+async function pushEdits(label) {
+  pushLabel = label;                     /* the newest edit names the result */
+  if (!device || pushing) return;        /* a running push picks up later edits itself */
+  const pendingIdx = () => notes.map((n, i) => i).filter(i => notes[i] !== saved[i]);
+  if (!pendingIdx().length) return;
+  pushing = true;
+  try {
+    for (let list = pendingIdx(); list.length; list = pendingIdx()) {
+      for (const i of list) {
+        const kc = notes[i] >= 0 ? PAD_FIRST + notes[i] : KC_TRNS;
+        const [r, c] = LAYOUT[i].m;
+        const sent = notes[i];
+        await ask([CMD_SET_KEYCODE, midiLayer, r, c, (kc >> 8) & 0xFF, kc & 0xFF], 1500);
+        saved[i] = sent;
+      }
+    }
+    say(T(`${pushLabel}（キーボードに書き込みました）`, `${pushLabel} — written to the keyboard`), "ok");
+    snapSoon();
+  } catch (e) {
+    say(T("キーボードに送れませんでした: ","Could not send it to the keyboard: ") + (e.message || e) +
+        T("（上に出る「キーボードに書き込む」を押してください）"," (press “Write to keyboard” at the top)"), "err");
+  }
+  pushing = false;
+  draw();
+}
+
+function setNote(n) {
+  if (selected < 0) { say(T("先にキーをクリックしてください","Click a key first"), "err"); return; }
+  if (notes[selected] !== n) {
+    undoStack.push({ layer: midiLayer, changes: [{ i: selected, from: notes[selected] }] });
+    if (undoStack.length > 50) undoStack.shift();
+  }
+  notes[selected] = n;
+  quietEdit = true;
+  sync();
+  pushQuietly(T(`${LAYOUT[selected].lb} を ${n < 0 ? "文字入力" : noteName(n)} に`, `${LAYOUT[selected].lb} → ${n < 0 ? "typing" : noteName(n)}`));
+}
+
+/* ---------- 操作 ---------- */
+function pickFromSelects() {
+  const raw = $("namesel").value;
+  if (raw === "") $("namesel").value = "0";   /* only the octave was picked: take C */
+  const n = (parseInt($("octsel").value, 10) + 2) * 12 + (raw === "" ? 0 : parseInt(raw, 10));
+  if (n < 0 || n > 127) { say(T("その音はMIDIの範囲（C-2〜G8）を超えています","That note is outside the MIDI range (C-2 to G8)"), "err"); sync(); return; }
+  setNote(n);
+}
+$("namesel").onchange = pickFromSelects;
+$("octsel").onchange = pickFromSelects;
+$("inc").onclick = () => { if (selected >= 0) setNote(Math.min(127, (notes[selected] < 0 ? 35 : notes[selected]) + 1)); };
+$("dec").onclick = () => { if (selected >= 0 && notes[selected] > 0) setNote(notes[selected] - 1); };
+$("totype").onclick = () => setNote(-1);
+
+/* Backspace / Delete on a selected pad removes it, same as the button above.
+ * Not while typing in a field, not with a modifier held (Cmd+Backspace etc.), and
+ * only on the pad tab -- elsewhere the key must keep doing what it always does. */
+document.addEventListener("keydown", e => {
+  if (e.key !== "Backspace" && e.key !== "Delete") return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  const el = e.target;
+  /* 音やオクターブを選んだ直後は、その選択欄にフォーカスが残る。そこで Backspace が効かないと「消せない」ように見えるので、
+     選択欄とチェック・ボタン類では効かせる。文字や数字を打つ欄だけ除く。 */
+  const typing = el && (el.isContentEditable || el.tagName === "TEXTAREA" ||
+    (el.tagName === "INPUT" && !/^(checkbox|radio|button|range)$/.test(el.type || "")));
+  if (typing) return;
+  if ($("view-pads").hidden || !device || selected < 0 || notes[selected] < 0) return;
+  e.preventDefault();
+  if (!e.repeat) setNote(-1);
+});
+
+$("undo").onclick = () => {
+  const g = undoStack.pop();
+  if (!g) return;
+  if (g.layer !== midiLayer) { undoStack.length = 0; sync(); return; }
+  for (const c of g.changes) notes[c.i] = c.from;
+  selected = g.changes[0].i;
+  quietEdit = true;
+  sync();
+  pushQuietly(T("直前の変更を元に戻しました", "Undid the last change"));
+};
+
+$("revert").onclick = () => {
+  notes = saved.slice();
+  undoStack.length = 0;
+  selected = -1;
+  sync();
+  say(T("書き込んでいない変更を取り消しました", "Discarded the changes that were not written"), "ok");
+};
+
+function applyPreset(table, name) {
+  notes = LAYOUT.map(k => table[k.pk ?? k.lb] ?? -1);
+  selected = -1;
+  sync();
+  say(T(`${name}を読み込みました。「キーボードに書き込む」を押すと反映されます。`, `Loaded ${name}. Press “Write to keyboard” to apply it.`));
+}
+$("p-grid").onclick = () => applyPreset(PRESET_GRID, "16キー配列");
+$("p-piano").onclick = () => applyPreset(PRESET_PIANO, "ピアノ配列");
+
+$("oct-up").onclick = () => shiftOctave(12);
+$("oct-down").onclick = () => shiftOctave(-12);
+function shiftOctave(by) {
+  if (notes.some(n => n >= 0 && (n + by < 0 || n + by > 127))) {
+    say(T("これ以上は動かせません（MIDIの範囲を超えます）","Cannot go further — that leaves the MIDI range"), "err");
+    return;
+  }
+  notes = notes.map(n => (n >= 0 ? n + by : -1));
+  sync();
+  say(T(`全体を1オクターブ${by > 0 ? "上げ" : "下げ"}ました`, `Moved everything an octave ${by > 0 ? "up" : "down"}`));
+}
+
+$("p-16").onclick = () => {
+  notes = LAYOUT.map(k => PRESET_16[k.pk ?? k.lb] ?? -1);
+  sync(); say(T("FingerDrum を読み込みました。書き込みを押すと反映されます。","Loaded FingerDrum. Press write to apply it."));
+};
+$("p-all").onclick = () => {
+  /* 下の行から上の行へ、左から右へ C1 から順に並べる */
+  const order = LAYOUT.map((k, i) => i)
+    .filter(i => !isFnKey(LAYOUT[i]))            /* Fn keeps its own job */
+    .sort((a, b) => (LAYOUT[b].y - LAYOUT[a].y) || (LAYOUT[a].x - LAYOUT[b].x));
+  notes = new Array(LAYOUT.length).fill(-1);
+  order.forEach((idx, j) => { if (36 + j <= 127) notes[idx] = 36 + j; });
+  sync(); say(T("全キーをパッドにしました。文字は打てなくなります（Fn + Esc で戻せます）。","Every key is a pad now. Typing is gone until you hold Fn + Esc."));
+};
+$("p-none").onclick = () => {
+  notes = new Array(LAYOUT.length).fill(-1);
+  sync(); say(T("全部を文字入力に戻しました。書き込みを押すと反映されます。","Everything types again. Press write to apply it."));
+};
+
+/* ファームが持っているレイヤーの数。3モードのファームは 8、それより前は 6 */
+async function readLayerCount() {
+  try {
+    const r = await ask([0x11]);
+    return r[1] || 8;
+  } catch (e) { return 8; }
+}
+
+/* 古いファームにはドラムとピアノのレイヤーが無いので、カスタムだけを出す */
+function applyModeAvailability() {
+  const three = layerCount >= 8;
+  for (const k of ["drum", "piano"]) $("m-" + k).hidden = !three;
+  if (!three) { mode = "custom"; midiLayer = MODE_LAYER.custom; }
+  $("modenote").textContent = three ? ""
+    : !midiFw ? T("まだMIDIコントローラーになっていません。「ファームウェア」のタブで書き込むと、ここでパッドを置けるようになります。",
+                  "Not a MIDI controller yet. Install the firmware from the “Firmware” tab and you can place pads here.")
+    : T("このファームは1モードだけです。更新すると3モードになります。",
+        "This firmware has a single mode. Update it to get all three.");
+}
+
+async function setMode(next, fromKeyboard = false) {
+  if (!MODE_KEYS.includes(next)) return;
+  /* A write that is under way was aimed at the layer on screen: let it land there
+     before the layer changes under it. */
+  for (let i = 0; i < 150 && pushing; i++) await sleep(20);
+  undoStack.length = 0;
+  mode      = next;
+  midiLayer = MODE_LAYER[next];
+  for (const k of MODE_KEYS) $("m-" + k).classList.toggle("primary", k === mode);
+  if (!device) { draw(); return; }
+  /* Bring the keyboard along, unless this call IS the page following the keyboard.
+     Only while it is in MIDI mode: picking a tab never pulls it out of typing. */
+  if (!fromKeyboard && kbMode && kbMode.on && kbMode.layer !== midiLayer) {
+    try {
+      await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.MODE, midiLayer]);
+      kbMode = await readKbMode();
+    } catch (e) {}
+  }
+  notes    = await readMidiLayer();
+  saved    = notes.slice();
+  selected = -1;
+  await repairFn();
+  sync();
+  reflectKbMode();
+}
+
+/* ---------- キーボードが実際にいるモード ----------
+ * The page used to edit whichever tab was picked, with no idea which mode the
+ * keyboard was in. Edit the drum tab while the keyboard sat in piano mode, or in
+ * plain typing mode, and the new note was written correctly but never sounded.
+ * So: ask the keyboard, show the answer, and keep the tab and the keyboard together. */
+const LAYER_MODE = { 6: "drum", 7: "piano", 4: "custom" };
+let kbMode = null;       /* { on, layer } from the keyboard; null = this firmware cannot say */
+let kbPoll = null;
+
+async function readKbMode() {
+  try {
+    const r = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.MODE]);
+    if (r[0] === 0xFF) return null;
+    return { on: r[3] === 1, layer: r[4] };
+  } catch (e) { return null; }
+}
+
+const modeLabel = k => ({ drum: T("ドラム", "Drum"), piano: T("ピアノ", "Piano"), custom: T("カスタム", "Custom") })[k] || "?";
+
+function reflectKbMode() {
+  $("kbmodebar").hidden = !kbMode;
+  if (!kbMode) return;
+  const el = $("kbmode");
+  if (kbMode.on) {
+    const k = LAYER_MODE[kbMode.layer];
+    el.style.color = "#34d399";
+    el.textContent = k === mode
+      ? T(`キーボードは今「${modeLabel(k)}」モードです。この画面の配置がそのまま鳴ります。`,
+          `The keyboard is in ${modeLabel(k)} mode. What you see here is what plays.`)
+      : T(`キーボードは今「${modeLabel(k)}」モードです（未書き込みの変更があるので、画面は「${modeLabel(mode)}」のままにしています）。`,
+          `The keyboard is in ${modeLabel(k)} mode (the page is staying on ${modeLabel(mode)} because it has unsaved changes).`);
+    $("enter-midi").hidden = true;
+  } else {
+    el.style.color = "#fbbf24";
+    el.textContent = T("キーボードは今、通常のタイピングモードです。このままではパッドは鳴りません。",
+                       "The keyboard is in normal typing mode right now. Pads will not sound like this.");
+    $("enter-midi").hidden = false;
+  }
+}
+
+async function pollKbMode() {
+  if (!device || !device.opened || pushing || document.hidden) return;
+  const was = kbMode;
+  const now = await readKbMode();
+  if (!now) return;
+  kbMode = now;
+  const changed = !was || was.on !== now.on || was.layer !== now.layer;
+  if (!changed) return;
+  const k = LAYER_MODE[now.layer];
+  const dirty = notes.some((n, i) => n !== saved[i]);
+  if (now.on && k && k !== mode && !dirty) await setMode(k, true);   /* Fn+1/2/3 on the keyboard */
+  else reflectKbMode();
+}
+
+/* ---------- 画面をキーボードの中身に合わせ続ける ----------
+ * The board used to be read once, on connect. Whatever was written afterwards
+ * from somewhere else -- this same page in a second tab, Keychron Launcher, VIA --
+ * never showed up: the key sounded, and the page went on drawing it blank.
+ * So read the layer again every few seconds and whenever the tab comes back. */
+let syncing = false;
+async function resyncFromKb() {
+  if (!device || !device.opened || document.hidden || pushing || syncing) return;
+  if (notes.some((n, i) => n !== saved[i])) return;          /* never over unsent edits */
+  syncing = true;
+  try {
+    const layer = midiLayer, before = notes.slice();
+    const fresh = await readMidiLayer();
+    const pass  = vel.passthru === -1 ? -1 : await readPassthru();
+    /* an edit, a write or a mode switch that happened while we were reading wins */
+    if (layer !== midiLayer || pushing || notes.length !== before.length ||
+        notes.some((n, i) => n !== before[i] || n !== saved[i])) return;
+    if (fresh.some((n, i) => n !== notes[i])) {
+      const selChanged = selected >= 0 && fresh[selected] !== notes[selected];
+      notes = fresh;
+      saved = fresh.slice();
+      undoStack.length = 0;                  /* changed from outside: nothing of ours to undo */
+      if (selChanged) sync(); else { $("undo").disabled = true; draw(); }
+      snapSoon();
+    }
+    if (pass !== vel.passthru) { vel.passthru = pass; reflectPassthru(); }
+  } catch (e) {
+  } finally { syncing = false; }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) pollKbMode().then(resyncFromKb).then(refreshSettings).then(lightCheck).catch(e => console.warn("K8HE:", e));
+});
+
+$("enter-midi").onclick = async () => {
+  if (!device) return;
+  try {
+    await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.MODE, midiLayer]);
+    kbMode = await readKbMode();
+    reflectKbMode();
+  } catch (e) { say(T("切り替えられませんでした: ", "Could not switch: ") + (e.message || e), "err"); }
+};
+for (const k of ["drum", "piano", "custom"]) $("m-" + k).onclick = () => setMode(k);
+
+/* Put MO(5) back on the Fn key of the layer on screen, if something else sits there. */
+async function repairFn() {
+  if (!device || layerCount < 8 || fnIndex() < 0) return;
+  const kc = fnRaw[midiLayer];
+  if (kc === undefined || kc === MO_MIDI_FN) return;
+  try {
+    await ask([CMD_SET_KEYCODE, midiLayer, 5, FN_COL(model), MO_MIDI_FN >> 8, MO_MIDI_FN & 0xFF], 1500);
+    fnRaw[midiLayer] = MO_MIDI_FN;
+    say(T("Fn キーを元の役割に戻しました", "Put the Fn key back to its own job"), "ok");
+  } catch (e) { console.warn("K8HE: could not repair Fn", e); }
+}
+
+/* Stock firmware does not know our settings channel and says "unhandled" to every
+ * request on it; every MIDI build, the oldest included, answers. If the question
+ * itself fails, say nothing new. */
+async function readIsMidiFw() {
+  try { const r = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.ON]); return r[0] !== 0xFF; }
+  catch (e) { return true; }
+}
+async function readFwVersion() {
+  try {
+    const r = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.VERSION]);
+    return r[0] === 0xFF ? 0 : r[3];
+  } catch (e) { return 0; }
+}
+function reflectFw() {
+  const el = $("fwnote"), st = $("fwstatus");
+  el.textContent = ""; st.textContent = "";
+  if (!device) return;
+  if (fwVersion >= FW_LATEST) {
+    el.textContent = T(`ファームウェア ${fwName(fwVersion)}`, `firmware ${fwName(fwVersion)}`);
+    st.textContent = T(`つないでいるキーボードのファームウェアは ${fwName(fwVersion)}（最新）です。書き込み直す必要はありません。`,
+                       `The keyboard you connected runs ${fwName(fwVersion)}, the latest. There is nothing to install.`);
+  } else {
+    const b = document.createElement("button");
+    b.textContent = midiFw ? T("ファームウェアの更新があります", "Firmware update available")
+                           : T("MIDIコントローラーにする手順へ", "How to turn it into a MIDI controller");
+    b.onclick = () => showTab("setup");
+    el.appendChild(b);
+    if (!midiFw) {
+      st.textContent = T("つないでいるキーボードは、まだMIDIコントローラーになっていません（純正のファームウェアです）。下の手順で書き込んでください。",
+                         "The keyboard you connected is not a MIDI controller yet (it runs the stock firmware). Follow the steps below to install the firmware.");
+      return;
+    }
+    const old = fwVersion ? fwName(fwVersion) : T("v1.2 以前", "v1.2 or older");
+    /* v1.3 -> v1.4 fixes J and Z going dead in typing mode; anything older also gains the mode that survives a replug. */
+    st.textContent = fwVersion >= 13
+      ? T(`つないでいるキーボードのファームウェアは古い版（${old}）です。${fwName(FW_LATEST)} では、文字入力に戻したあと J と Z が打てなくなることがある不具合を直しています。`,
+          `The keyboard you connected runs an older firmware (${old}). ${fwName(FW_LATEST)} fixes a bug that could leave J and Z dead after you go back to typing.`)
+      : T(`つないでいるキーボードのファームウェアは古い版（${old}）です。${fwName(FW_LATEST)} に更新すると、USBを挿し直してもモードがドラムに戻らなくなります。`,
+          `The keyboard you connected runs an older firmware (${old}). ${fwName(FW_LATEST)} keeps the mode you were in when you replug the cable, instead of going back to Drum.`);
+  }
+}
+
+/* Reading the settings takes a couple of hundred requests. If one of them failed
+ * -- the keyboard still starting up after a replug, say -- the page used to stop
+ * half way: "connected" at the top, the connect card still on screen, and no second
+ * try. Now a failed attempt is undone and repeated, and the last failure is shown. */
+async function useDevice(d, tries = 3) {
+  for (let t = 1; ; t++) {
+    try { await loadDevice(d); return; }
+    catch (e) {
+      console.warn("K8HE: connect attempt " + t + " failed", e);
+      clearInterval(kbPoll);
+      device = null;
+      document.body.classList.remove("connected");
+      reflectConn(); reflectFw();
+      if (t >= tries) { connLost = false; reflectConn(); throw e; }   /* it did not go away; it would not answer */
+      say(T("キーボードの準備を待っています…", "Waiting for the keyboard…"));
+      await sleep(1200);
+    }
+  }
+}
+
+async function loadDevice(d) {
+  device = d;
+  if (!device.opened) await device.open();
+  const found = MODELS[device.productId];
+  if (!found) { say(T("対応しているキーボードではないようです", "That does not look like a supported keyboard"), "err"); device = null; return; }
+  detectedModel = found.key;
+  try { localStorage.setItem("k8he_detected", found.key); } catch (e) {}
+  setModel(found.key);
+  connLost = false;
+  reflectConn();
+  layerCount = await readLayerCount();
+  fwVersion = await readFwVersion();
+  midiFw = fwVersion ? true : await readIsMidiFw();
+  reflectFw();
+  applyModeAvailability();
+  kbMode = layerCount >= 8 ? await readKbMode() : null;
+  if (kbMode && LAYER_MODE[kbMode.layer]) { mode = LAYER_MODE[kbMode.layer]; midiLayer = kbMode.layer; }
+  for (const k of MODE_KEYS) $("m-" + k).classList.toggle("primary", k === mode);
+  notes = await readMidiLayer();
+  saved = notes.slice();
+  await readVel();
+  await readKeyRanges();
+  await readKeyFlags();
+  await repairFn();
+  selected = -1;
+  undoStack.length = 0;
+  document.body.classList.add("connected");
+  sync();
+  say(T("今の設定を読み込みました","Loaded the current settings"), "ok");
+  reflectKbMode();
+  clearInterval(kbPoll);
+  let tick = 0;
+  kbPoll = setInterval(async () => {
+    try {
+      await pollKbMode();
+      if (++tick % 3 === 0) await resyncFromKb();
+      if (tick % 15 === 0) await lightCheck();
+    } catch (e) {}
+  }, 1000);
+  startMonitor();
+  checkSnapshot().catch(e => console.warn("K8HE: snapshot check failed", e));
+}
+
+/* With two of these keyboards on one computer the page has to be told which one,
+ * and has to remember it: otherwise a reload goes back to whichever comes first. */
+const rememberKb = d => { try { localStorage.setItem("k8he_last_pid", String(d.productId)); } catch (e) {} };
+const lastKb = () => { try { return Number(localStorage.getItem("k8he_last_pid")) || 0; } catch (e) { return 0; } };
+const pickKb = () => navigator.hid.requestDevice({
+  filters: Object.keys(MODELS).map(pid =>
+    ({ vendorId: VID, productId: Number(pid), usagePage: USAGE_PAGE, usage: 0x61 })) });
+
+/* Let go of the keyboard we hold, leaving it tidy: settings saved, speed readout off. */
+async function dropDevice() {
+  const old = device;
+  if (!old) return;
+  for (let i = 0; i < 150 && pushing; i++) await sleep(20);
+  clearInterval(kbPoll);
+  clearTimeout(snapTimer);
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; try { await ask([CMD_SAVE_VALUE, VEL_CHANNEL], 800); } catch (e) {} }
+  if (debugOn) { try { await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.DEBUG, 0], 800); } catch (e) {} }
+  debugOn = false;
+  offered = null;
+  device = null;
+  document.body.classList.remove("connected");
+  reflectConn(); reflectFw(); reflectRestore();
+  try { await old.close(); } catch (e) {}
+}
+
+$("switchkb").onclick = async () => {
+  try {
+    const list = await pickKb();
+    if (!list.length || list[0] === device) return;
+    rememberKb(list[0]);
+    await dropDevice();
+    await useDevice(list[0]);
+  } catch (e) {
+    say(T("切り替えられませんでした: ", "Could not switch: ") + (e.message || e), "err");
+  }
+};
+
+$("connect").onclick = async () => {
+  try {
+    const list = await pickKb();
+    if (!list.length) { say(T("キーボードが選ばれませんでした","No keyboard was picked"), "err"); return; }
+    rememberKb(list[0]);
+    await useDevice(list[0]);
+  } catch (e) {
+    say(T("接続できませんでした: ","Could not connect: ") + (e.message || e) +
+        T("（有線モードにして、USBでつないでください）"," (set the keyboard to wired mode and plug in the USB cable)"), "err");
+  }
+};
+
+/* 一度許可したキーボードは、開いた時点でつなぐ（毎回選ばせない） */
+let connecting = false;
+async function autoConnect() {
+  if (!navigator.hid || connecting) return;
+  connecting = true;
+  try {
+    /* キーボードは HID を2つ出している。設定用（0xFF60 / 0x61）の方を選ぶ */
+    const known = (await navigator.hid.getDevices()).filter(d =>
+      d.vendorId === VID && MODELS[d.productId] &&
+      d.collections.some(c => c.usagePage === USAGE_PAGE && c.usage === 0x61));
+    const last = lastKb();
+    known.sort((a, b) => (b.productId === last) - (a.productId === last));   /* the one picked last time first */
+    if (known.length) await useDevice(known[0]);
+  } catch (e) {
+    say(T("キーボードの設定を読めませんでした。USBを挿し直すか、「キーボードを接続」を押してください: ",
+          "Could not read the keyboard's settings. Replug the cable or press “Connect keyboard”: ") + (e.message || e), "err");
+  }
+  connecting = false;
+}
+
+/* 抜き差しや、ファームウェア書き込み後の再起動のあとは、自動でつなぎ直す */
+if (navigator.hid) {
+  navigator.hid.addEventListener("disconnect", e => {
+    if (e.device !== device) return;
+    device = null;
+    clearInterval(kbPoll);
+    connLost = true;
+    debugOn = false;
+    offered = null;
+    document.body.classList.remove("connected");
+    reflectConn(); reflectFw(); reflectRestore();
+  });
+  navigator.hid.addEventListener("connect", () => { if (!device) autoConnect(); });
+}
+
+async function writeAll() {
+  if (!device) { say(T("先にキーボードを接続してください", "Connect the keyboard first"), "err"); return; }
+  $("write").disabled = true;
+  try {
+    let done = 0;
+    for (let i = 0; i < notes.length; i++) {
+      if (notes[i] === saved[i]) continue;
+      const kc = notes[i] >= 0 ? PAD_FIRST + notes[i] : KC_TRNS;
+      const [r, c] = LAYOUT[i].m;
+      await ask([CMD_SET_KEYCODE, midiLayer, r, c, (kc >> 8) & 0xFF, kc & 0xFF], 1500);
+      saved[i] = notes[i];
+      done++;                            /* counted once: it used to be bumped in both languages' text */
+      say(T(`書き込み中… ${done} 個`, `Writing… ${done} keys`));
+    }
+    undoStack.length = 0;
+    snapSoon();
+    say(T(`書き込みました（${done} 個）。Fn + Esc で MIDI モードにして試してください。`,
+          `Wrote ${done} keys. Hold Fn + Esc to switch to MIDI mode and try it.`), "ok");
+  } catch (e) {
+    say(T("書き込みに失敗しました: ","Writing failed: ") + (e.message || e) +
+        T("（USBを抜き差しして、もう一度接続してください）"," (unplug and replug the USB cable, then connect again)"), "err");
+  }
+  draw();
+}
+
+$("write").onclick = writeAll;
+
+/* ---------- ベロシティの感度 ---------- */
+const VEL_CHANNEL = 0x40;
+const CMD_SET_VALUE = 0x07, CMD_GET_VALUE = 0x08, CMD_SAVE_VALUE = 0x09;
+const VEL = { ON: 1, OFF: 2, GAP: 3, SLOW: 4, FAST: 5, CURVE: 6, DEBUG: 7, AT: 8,
+              GMIN: 9, GMAX: 10, KEYRANGE: 11, KEYFLAGS: 12, PASSTHRU: 13, MODE: 14, VERSION: 15 };
+const VEL_DEFAULT = { on: 20, off: 10, gap: 2, slow: 80, fast: 1100, curve: 60, gmin: 1, gmax: 127, passthru: 1 };
+let keyRange = [];   /* キーごとの [min, max]。0 は「全体の設定に従う」 */
+const blankRanges = () => LAYOUT.map(() => [0, 0]);
+
+/* 強弱の付き方のプリセット（深さはそのまま、強弱だけ差し替える） */
+/* 実測（本人の打鍵 5369 回）: 中央値 430、95%点 850、最大 1120〜1270 mm/s。
+ * 127 に届く速さをこの範囲に収めてある。合わなければ「叩いた記録から合わせる」で
+ * 自分の打鍵に合わせられる。 */
+const VEL_PRESETS = {
+  soft:   { name: "Soft",         slow: 60,  fast: 650,  curve: 45 },
+  medium: { name: "Medium",       slow: 80,  fast: 900,  curve: 60 },
+  hard:   { name: "Hard",         slow: 110, fast: 1200, curve: 95 },
+  linear: { name: "Linear",       slow: 60,  fast: 1000, curve: 100 },
+  fixed:  { name: "ベロシティ固定", slow: 5,   fast: 10,   curve: 100 },
+};
+
+/* The presets are in the K8 HE's numbers; another model gets them in proportion
+ * to its own defaults. */
+const velDefault = () => ({ ...VEL_DEFAULT, ...(VEL_TUNE[model] || {}) });
+const velPreset = key => {
+  const p = VEL_PRESETS[key], t = VEL_TUNE[model];
+  if (!p || !t || key === "fixed") return p;
+  return { ...p, slow: Math.round(p.slow * t.slow / VEL_DEFAULT.slow / 5) * 5,
+                 fast: Math.round(p.fast * t.fast / VEL_DEFAULT.fast / 10) * 10 };
+};
+let vel = { ...VEL_DEFAULT };
+let recent = [];   // 直近の打鍵 [{speed, v}]
+
+/* 画面の線用。1〜127に丸めないので段差が出ない */
+let curveLoop = 0;                 /* 次の描き直しの予約 */
+const PLOT_MAX_SPEED = 1300;   /* グラフの横軸の上限 (mm/s)。常にこの幅で描く */
+
+const velExact = sp => {
+  if (sp <= vel.slow) return 1;
+  if (sp >= vel.fast) return 127;
+  return 1 + Math.pow((sp - vel.slow) / (vel.fast - vel.slow), vel.curve / 100) * 126;
+};
+
+const velOf = sp => {
+  if (sp <= vel.slow) return 1;
+  if (sp >= vel.fast) return 127;
+  return 1 + Math.round(Math.pow((sp - vel.slow) / (vel.fast - vel.slow), vel.curve / 100) * 126);
+};
+
+function drawCurve() {
+  const c = $("curve"), g = c.getContext("2d");
+
+  /* 画面上の大きさに合わせて描く。枠と中身がずれないように毎回そろえる */
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(c.clientWidth), H = Math.round(c.clientHeight);
+  if (!W || !H) return;
+  if (c.width !== W * dpr || c.height !== H * dpr) { c.width = W * dpr; c.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const PAD = 34;
+  /* 横軸は常に固定。打鍵のたびに目盛りが動くと見づらいため。
+   * これより速い打鍵は右端に張り付く（下のはみ出し防止で処理している）。 */
+  const maxSp = PLOT_MAX_SPEED;
+  const plotW = W - PAD - 10;             /* 右端まで使い切る */
+  const plotH = H - PAD - 14;
+  const X = sp => PAD + (sp / maxSp) * plotW;
+  const Y = v => H - PAD + 14 - (v / 127) * plotH;
+
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = "#2b2e35"; g.fillStyle = "#9a9ba1"; g.font = "11px sans-serif";
+  for (const v of [1, 32, 64, 96, 127]) {
+    g.beginPath(); g.moveTo(PAD, Y(v)); g.lineTo(PAD + plotW, Y(v)); g.stroke();
+    g.fillText(String(v), 4, Y(v) + 4);
+  }
+  for (let sp = 0; sp <= maxSp; sp += 500) {
+    const label = sp + "mm/s", x = Math.min(X(sp) - 14, PAD + plotW - g.measureText(label).width);
+    g.fillText(label, x, H - 8);
+  }
+
+  g.strokeStyle = "#2dd4bf"; g.lineWidth = 5;
+  g.lineJoin = "round"; g.lineCap = "round";
+  g.beginPath();
+  const span = plotW;
+  for (let px = 0; px <= span; px += 0.5) {
+    const sp = (px / span) * maxSp;
+    const x = PAD + px, y = Y(velExact(sp));
+    px ? g.lineTo(x, y) : g.moveTo(x, y);
+  }
+  g.stroke(); g.lineWidth = 1;
+
+  /* 玉は叩いた瞬間にふくらんで、時間をかけて薄くなる */
+  const now = performance.now();
+  const GROW = 90, FADE = 1800;
+  let animating = false;
+
+  recent.slice(-40).forEach(h => {
+    const age = now - (h.at || 0);
+    if (age < FADE) animating = true;
+
+    const grow = Math.min(1, age / GROW);
+    const ease = 1 - Math.pow(1 - grow, 3);                 /* 立ち上がりを滑らかに */
+    const settle = Math.max(0, Math.min(1, (age - GROW) / FADE));
+    const r = (13 - 6 * settle) * (0.35 + 0.65 * ease) + 1.5;
+    const alpha = 1 - 0.86 * settle;
+
+    const x = Math.min(W - r - 2, Math.max(r + 2, X(h.speed)));   /* 端でも必ず見えるように */
+    const y = Math.min(H - r - 2, Math.max(r + 2, Y(h.v)));
+    g.fillStyle = `rgba(251,191,36,${alpha.toFixed(3)})`;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+
+    if (age < 260) {                                        /* 叩いた瞬間だけ白いふち */
+      g.strokeStyle = `rgba(255,255,255,${(1 - age / 260).toFixed(3)})`;
+      g.lineWidth = 2; g.stroke(); g.lineWidth = 1;
+    }
+  });
+
+  if (animating && !curveLoop) {        /* 動いている間だけ描き直す */
+    curveLoop = requestAnimationFrame(() => { curveLoop = 0; drawCurve(); });
+  }
+}
+
+/* スライダーは「出やすさ・敏感さ」なので、mm/s とは左右が逆になる */
+const FAST_SUM = 2800, SLOW_SUM = 410;
+const toFastSlider = mmps => FAST_SUM - mmps, fromFastSlider = v => FAST_SUM - v;
+const toSlowSlider = mmps => SLOW_SUM - mmps, fromSlowSlider = v => SLOW_SUM - v;
+
+function reflectVel() {
+  reflectPassthru();
+  $("s-fast").value = toFastSlider(vel.fast);
+  $("o-fast").textContent = vel.fast + " mm/s";
+  $("s-slow").value = toSlowSlider(vel.slow);
+  $("o-slow").textContent = vel.slow + " mm/s";
+  $("s-curve").value = vel.curve;
+  $("o-curve").textContent = (vel.curve / 100).toFixed(2);
+  $("s-on").value = vel.on;
+  $("o-on").textContent = (vel.on / 10).toFixed(1) + " mm";
+  $("s-off").value = vel.off;
+  $("o-off").textContent = (vel.off / 10).toFixed(1) + " mm";
+  $("g-min").value = vel.gmin;
+  $("g-max").value = vel.gmax;
+  $("s-gap").value = vel.gap;
+  $("o-gap").textContent = (vel.gap / 10).toFixed(1) + " mm";
+  drawCurve();
+  markPreset(currentPresetKey());
+}
+
+/* The keyboard keeps these settings in memory until it is told to save. There
+ * used to be a "save" button for that at the very bottom of the page, and the
+ * per-key ranges and CC switches set up next to the board were silently lost at
+ * power-off by anyone who never scrolled that far. Now a save follows every
+ * change, a moment after the last one. */
+let saveTimer = null;
+function saveSoon() {
+  clearTimeout(saveTimer);
+  if (!device) return;
+  saveTimer = setTimeout(async () => {
+    if (!device) return;
+    try {
+      await ask([CMD_SAVE_VALUE, VEL_CHANNEL]);
+      $("v-state").textContent = T("キーボードに保存しました", "Saved in the keyboard");
+      snapSoon();
+    } catch (e) {
+      $("v-state").textContent = T("保存できませんでした: ", "Could not save it: ") + (e.message || e);
+      say(T("キーボードに保存できませんでした: ", "Could not save to the keyboard: ") + (e.message || e), "err");
+    }
+  }, 700);
+}
+async function setValue(id, val, bytes = 1) {
+  if (!device) return;
+  const v = bytes === 2 ? [(val >> 8) & 0xFF, val & 0xFF] : [val & 0xFF];
+  await ask([CMD_SET_VALUE, VEL_CHANNEL, id, ...v]);
+  if (id !== VEL.DEBUG) { settingsSeq++; saveSoon(); }
+}
+async function setValueRaw(payload) {
+  if (!device) return;
+  await ask([CMD_SET_VALUE, VEL_CHANNEL, ...payload]);
+  settingsSeq++;
+  saveSoon();
+}
+
+async function getValue(id, bytes = 1) {
+  const r = await ask([CMD_GET_VALUE, VEL_CHANNEL, id]);
+  return bytes === 2 ? (r[3] << 8) | r[4] : r[3];
+}
+
+async function readVel() {
+  vel = {
+    on: await getValue(VEL.ON), off: await getValue(VEL.OFF),
+    slow: await getValue(VEL.SLOW, 2), fast: await getValue(VEL.FAST, 2),
+    curve: await getValue(VEL.CURVE),
+    gap: await getValue(VEL.GAP),
+    gmin: await getValue(VEL.GMIN),
+    gmax: await getValue(VEL.GMAX),
+    passthru: await readPassthru(),
+  };
+  reflectVel();
+}
+
+async function readPassthru() {
+  const r = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.PASSTHRU]);
+  return r[0] === 0xFF ? -1 : r[3];      /* -1: this firmware has no such switch */
+}
+function reflectPassthru() {
+  const row = $("c-passthru").closest(".bar");
+  const none = vel.passthru === -1;
+  row.hidden = none;
+  row.nextElementSibling.hidden = none;
+  if (none) return;
+  $("c-passthru").checked = vel.passthru !== 0;
+  $("passnote").textContent = vel.passthru === 0
+    ? T("オフ（パッドだけ）", "off (pads only)")
+    : T("オン", "on");
+}
+
+$("c-passthru").onchange = async e => {
+  vel.passthru = e.target.checked ? 1 : 0;
+  reflectPassthru();
+  if (!device) return;
+  try {
+    await setValue(VEL.PASSTHRU, vel.passthru);
+    await ask([CMD_SAVE_VALUE, VEL_CHANNEL]);
+    say(T("キーボードに保存しました", "Saved to the keyboard"), "ok");
+  } catch (err) {
+    say(T("送れませんでした: ", "Could not send it: ") + err.message, "err");
+  }
+};
+
+const velSend = {
+  "s-fast":  { id: VEL.FAST,  key: "fast",  bytes: 2, from: fromFastSlider },
+  "s-slow":  { id: VEL.SLOW,  key: "slow",  bytes: 2, from: fromSlowSlider },
+  "s-curve": { id: VEL.CURVE, key: "curve", bytes: 1 },
+  "s-on":    { id: VEL.ON,    key: "on",    bytes: 1 },
+  "s-off":   { id: VEL.OFF,   key: "off",   bytes: 1 },
+  "s-gap":   { id: VEL.GAP,   key: "gap",   bytes: 1 },
+};
+for (const [elId, spec] of Object.entries(velSend)) {
+  $(elId).oninput = async e => {
+    const raw = parseInt(e.target.value, 10);
+    vel[spec.key] = spec.from ? spec.from(raw) : raw;
+    if (vel.off >= vel.on) vel.off = vel.on - 1;      /* 消音は発音より浅く */
+    reflectVel();
+    markPreset(currentPresetKey());
+    try {
+      await setValue(spec.id, vel[spec.key], spec.bytes);
+      if (spec.key === "on") await setValue(VEL.OFF, vel.off, 1);
+      $("v-state").textContent = T("保存中…", "saving…");
+    } catch (err) { $("v-state").textContent = T("送れませんでした: ", "Could not send it: ") + (err.message || err); }
+  };
+}
+
+window.addEventListener("resize", () => drawCurve());
+
+$("clearhits").onclick = () => { recent = []; updateStats(); drawCurve(); };
+
+function updateStats() {
+  if (!recent.length) { $("hitstats").textContent = T("まだ記録がありません", "Nothing recorded yet"); return; }
+  const sp = recent.map(h => h.speed).sort((a, b) => a - b);
+  const vs = recent.map(h => h.v);
+  const at = q => sp[Math.min(sp.length - 1, Math.floor(q * sp.length))];
+  const maxed = vs.filter(v => v >= 127).length;
+  $("hitstats").textContent = T(
+    `直近 ${recent.length} 打 ／ 速さ 最小 ${sp[0]} ・ 中央 ${at(0.5)} ・ 最大 ${sp[sp.length - 1]} mm/s`
+      + ` ／ ベロシティ 最小 ${Math.min(...vs)} ・ 最大 ${Math.max(...vs)}` + ` ／ 127 に届いた打鍵 ${maxed} 回`,
+    `last ${recent.length} hits / speed min ${sp[0]} · median ${at(0.5)} · max ${sp[sp.length - 1]} mm/s`
+      + ` / velocity min ${Math.min(...vs)} · max ${Math.max(...vs)}` + ` / reached 127 ${maxed} time${maxed === 1 ? "" : "s"}`);
+}
+
+function markPreset(key) {
+  document.querySelectorAll("#velpresets button").forEach(b => b.classList.toggle("on", b.dataset.p === key));
+  $("p-now").textContent = key ? "" : T("微調整ずみ（カスタム）", "tweaked (custom)");
+}
+
+/* 今の値がどのプリセットと一致するか */
+function currentPresetKey() {
+  for (const k of Object.keys(VEL_PRESETS)) {
+    const v = velPreset(k);
+    if (vel.slow === v.slow && vel.fast === v.fast && vel.curve === v.curve) return k;
+  }
+  return null;
+}
+
+document.querySelectorAll("#velpresets button").forEach(b => {
+  b.onclick = async () => {
+    const pre = velPreset(b.dataset.p);
+    vel.slow = pre.slow; vel.fast = pre.fast; vel.curve = pre.curve;
+    reflectVel();
+    markPreset(b.dataset.p);
+    if (!device) { $("v-state").textContent = T("キーボードが未接続です（表示だけ変えました）",
+      "No keyboard connected — only the page changed"); return; }
+    try {
+      await setValue(VEL.SLOW, vel.slow, 2);
+      await setValue(VEL.FAST, vel.fast, 2);
+      await setValue(VEL.CURVE, vel.curve, 1);
+      $("v-state").textContent = T(`${pre.name} にしました`, `${pre.name} selected`);
+    } catch (e) { $("v-state").textContent = T("送れませんでした: ", "Could not send it: ") + (e.message || e); }
+  };
+});
+
+$("v-reset").onclick = async () => {
+  vel = velDefault();
+  reflectVel();
+  if (!device) return;
+  for (const spec of Object.values(velSend)) await setValue(spec.id, vel[spec.key], spec.bytes);
+  $("v-state").textContent = T("初期値に戻しました", "Back to defaults");
+};
+
+/* ---------- キーごとの動作（ノート/CC、ゲート/トグル） ---------- */
+const FLAG_CC = 1, FLAG_TOGGLE = 2;
+let keyFlags = [];
+
+async function readKeyFlags() {
+  keyFlags = LAYOUT.map(() => 0);
+  for (let i = 0; i < LAYOUT.length; i++) {
+    const [r, c] = LAYOUT[i].m;
+    const rep = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.KEYFLAGS, r, c]);
+    keyFlags[i] = rep[5];
+  }
+}
+
+function reflectKeyFlags() {
+  const f = selected >= 0 ? (keyFlags[selected] || 0) : 0;
+  $("k-type").value = (f & FLAG_CC) ? "cc" : "note";
+  $("k-mode").value = (f & FLAG_TOGGLE) ? "toggle" : "gate";
+}
+
+async function setKeyFlags() {
+  if (selected < 0) { say(T("先にキーをクリックしてください", "Click a key first"), "err"); return; }
+  const f = ($("k-type").value === "cc" ? FLAG_CC : 0) | ($("k-mode").value === "toggle" ? FLAG_TOGGLE : 0);
+  keyFlags[selected] = f;
+  draw();
+  if (!device) return;
+  try {
+    const [r, c] = LAYOUT[selected].m;
+    await setValueRaw([VEL.KEYFLAGS, r, c, f]);
+    say(T(`${LAYOUT[selected].lb}: ${(f & FLAG_CC) ? "CC" : "ノート"} / ${(f & FLAG_TOGGLE) ? "トグル" : "ゲート"}`,
+          `${LAYOUT[selected].lb}: ${(f & FLAG_CC) ? "CC" : "note"} / ${(f & FLAG_TOGGLE) ? "toggle" : "gate"}`), "ok");
+  } catch (e) { say(T("送れませんでした: ", "Could not send it: ") + (e.message || e), "err"); }
+}
+$("k-type").onchange = setKeyFlags;
+$("k-mode").onchange = setKeyFlags;
+
+/* ---------- テンプレート（このブラウザに保存） ---------- */
+const TPL_KEY = "k8he-templates";
+const tplAll = () => { try { return JSON.parse(localStorage.getItem(TPL_KEY) || "{}"); } catch (e) { return {}; } };
+
+function drawTemplates() {
+  const box = $("tpl-list"); box.innerHTML = "";
+  const all = tplAll();
+  for (const name of Object.keys(all)) {
+    const wrap = document.createElement("span"); wrap.className = "tpl";
+    const b = document.createElement("button"); b.textContent = name;
+    b.onclick = async () => {
+      notes = LAYOUT.map((k, i) => all[name][i] ?? -1);
+      selected = -1; sync();
+      say(T(`「${name}」を読み込みました`, `Loaded “${name}”`));
+      if (device) await writeAll();
+    };
+    const d = document.createElement("button"); d.className = "del"; d.textContent = "×";
+    d.title = T("消す", "delete");
+    d.onclick = () => { const a = tplAll(); delete a[name]; localStorage.setItem(TPL_KEY, JSON.stringify(a)); drawTemplates(); };
+    wrap.append(b, d); box.appendChild(wrap);
+  }
+}
+
+$("tpl-save").onclick = () => {
+  const name = $("setname").value.trim();
+  if (!name) { say(T("先に名前を入れてください", "Type a name first"), "err"); return; }
+  const all = tplAll(); all[name] = notes.slice();
+  try { localStorage.setItem(TPL_KEY, JSON.stringify(all)); } catch (e) {}
+  drawTemplates();
+  say(T(`「${name}」として保存しました（このブラウザに残ります）`, `Saved as “${name}” in this browser`), "ok");
+};
+
+/* ---------- キーごとのベロシティ範囲 ---------- */
+async function readKeyRanges() {
+  keyRange = LAYOUT.map(() => [0, 0]);
+  for (let i = 0; i < LAYOUT.length; i++) {
+    const [r, c] = LAYOUT[i].m;
+    const rep = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.KEYRANGE, r, c]);
+    keyRange[i] = [rep[5], rep[6]];
+  }
+}
+
+async function sendKeyRange(i) {
+  if (!device) return;
+  const [r, c] = LAYOUT[i].m;
+  const [lo, hi] = keyRange[i];
+  await setValueRaw([VEL.KEYRANGE, r, c, lo, hi]);
+}
+
+function reflectKeyRange() {
+  const has = selected >= 0 && keyRange[selected];
+  $("k-min").value = has ? (keyRange[selected][0] || "") : "";
+  $("k-max").value = has ? (keyRange[selected][1] || "") : "";
+  $("k-note").textContent = !has || (!keyRange[selected][0] && !keyRange[selected][1])
+    ? T("（全体の設定を使用中）", "(using the overall range)")
+    : T("このキーだけの設定あり", "this key has its own range");
+}
+
+async function setKeyRange(lo, hi) {
+  if (selected < 0) { say(T("先にキーをクリックしてください", "Click a key first"), "err"); return; }
+  keyRange[selected] = [lo, hi];
+  reflectKeyRange();
+  draw();
+  if (!device) return;
+  try {
+    await sendKeyRange(selected);
+    say(lo || hi
+      ? T(`${LAYOUT[selected].lb} のベロシティを ${lo || vel.gmin}〜${hi || vel.gmax} にしました`,
+          `${LAYOUT[selected].lb} now plays ${lo || vel.gmin}-${hi || vel.gmax}`)
+      : T(`${LAYOUT[selected].lb} を全体の設定に戻しました`, `${LAYOUT[selected].lb} follows the overall range again`), "ok");
+  } catch (e) { say(T("送れませんでした: ", "Could not send it: ") + (e.message || e), "err"); }
+}
+
+$("k-min").onchange = () => setKeyRange(Number($("k-min").value) || 0, Number($("k-max").value) || 0);
+$("k-max").onchange = () => setKeyRange(Number($("k-min").value) || 0, Number($("k-max").value) || 0);
+$("k-clear").onclick = () => setKeyRange(0, 0);
+
+$("g-min").onchange = async () => {
+  vel.gmin = Math.min(127, Math.max(1, Number($("g-min").value) || 1));
+  reflectVel();
+  if (device) { try { await setValue(VEL.GMIN, vel.gmin, 1); $("v-state").textContent = T("保存中…", "saving…"); } catch (e) {} }
+};
+$("g-max").onchange = async () => {
+  vel.gmax = Math.min(127, Math.max(1, Number($("g-max").value) || 127));
+  reflectVel();
+  if (device) { try { await setValue(VEL.GMAX, vel.gmax, 1); $("v-state").textContent = T("保存中…", "saving…"); } catch (e) {} }
+};
+
+/* ---------- 設定の保存 ---------- */
+$("export").onclick = () => {
+  const pads = [];
+  notes.forEach((n, i) => { if (n >= 0) pads.push({ m: LAYOUT[i].m, key: LAYOUT[i].lb, note: n }); });
+  const typed = $("setname").value.trim();
+  const d = new Date();
+  const p2 = v => String(v).padStart(2, "0");
+  const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+  const name = typed || (T("配置 ", "Layout ") + stamp);
+  const data = {
+    device: `Keychron ${BOARD(model)} (${LAYOUT_TAG(model)})`,
+    model,
+    kind: "k8he-pad-layout",
+    version: 1,
+    name,
+    saved: d.toISOString(),
+    pads,
+  };
+  /* ファイル名に使えない文字は置き換える */
+  const safe = name.replace(/[\\/:*?"<>|]/g, "_");
+  const file = typed ? `${safe}.json` : `k8he_pads_${stamp}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = file; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  say(T(`「${name}」を ${file} に書き出しました（パッド ${pads.length} 個）`, `Saved “${name}” to ${file} (${pads.length} pads)`), "ok");
+};
+
+$("import").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  e.target.value = "";                       // 同じファイルをもう一度選べるようにする
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.kind === "k8he-full-backup") { await restoreFromFile(data, f.name); return; }
+    if (data.kind !== "k8he-pad-layout" || !Array.isArray(data.pads)) {
+      say(T("このファイルは、このツールの配置設定ではありません","That file is not a pad layout from this tool"), "err");
+      return;
+    }
+    const next = new Array(LAYOUT.length).fill(-1);
+    let applied = 0, skipped = 0;
+    for (const pad of data.pads) {
+      const i = Array.isArray(pad.m) ? keyAt(pad.m[0], pad.m[1]) : -1;
+      const n = Number(pad.note);
+      if (i < 0 || !Number.isInteger(n) || n < 0 || n > 127) { skipped++; continue; }
+      next[i] = n; applied++;
+    }
+    notes = next;
+    selected = -1;
+    if (data.name) $("setname").value = data.name;
+    sync();
+    say(T(`${data.name ? "「" + data.name + "」" : f.name} を読み込みました（パッド ${applied} 個`
+          + (skipped ? `、読めなかった項目 ${skipped} 個` : "") + "）。",
+          `Loaded ${data.name || f.name} — ${applied} pads`
+          + (skipped ? `, ${skipped} entries could not be read` : "")
+          + "."), "ok");
+    if (device) await writeAll();        /* 読み込んだら、そのまま本体に入れる */
+  } catch (err) {
+    say(T("ファイルを読み込めませんでした: ","Could not read the file: ") + (err.message || err), "err");
+  }
+};
+
+/* ---------- 叩いて確認 ----------
+ * The speed readout makes the keyboard send CCs on MIDI channel 16: two with every
+ * hit and one every second. The page used to switch it on at connect and never off,
+ * so it went on after the page was closed, until the cable was pulled -- straight
+ * into whatever the DAW was MIDI-learning. Now it is on only while the velocity tab
+ * is on screen, it is renewed every two seconds (firmware v1.3 lets it lapse by
+ * itself after six), and it is switched off as soon as nobody is looking. */
+const wantDebug = () => !!device && device.opened && midiOn && !document.hidden && !$("view-feel").hidden;
+async function debugSync() {
+  try {
+    if (wantDebug()) {
+      await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.DEBUG, 1]);
+      debugOn = true;
+    } else if (debugOn) {
+      debugOn = false;
+      if (device && device.opened) await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.DEBUG, 0]);
+    }
+  } catch (e) { /* the next round tries again */ }
+}
+setInterval(debugSync, 2000);
+document.addEventListener("visibilitychange", debugSync);
+window.addEventListener("pagehide", () => {
+  if (!device || !device.opened || !debugOn) return;
+  const out = new Uint8Array(32);
+  out.set([CMD_SET_VALUE, VEL_CHANNEL, VEL.DEBUG, 0]);
+  try { device.sendReport(0, out); } catch (e) {}
+});
+
+async function startMonitor() {
+  if (midiOn) { debugSync(); return; }   /* reconnected: the keyboard has forgotten */
+  try {
+    const access = await navigator.requestMIDIAccess();
+    midiAccess = access;
+    const bind = () => {
+      for (const input of access.inputs.values()) input.onmidimessage = onMidi;
+    };
+    bind(); access.onstatechange = bind;
+    midiOn = true;
+    $("midistate").textContent = T("記録中", "recording");
+    debugSync();                         // 強弱タブを開いている間だけ、速さを送ってもらう
+  } catch (e) {
+    $("midistate").textContent = T("MIDIを使えません: ", "MIDI is not available: ") + (e.message || e);
+  }
+}
+
+/* Every MIDI input is heard, so a second keyboard or a pad controller on the same
+ * computer used to light this page's keys too. Take only the keyboard we hold, when
+ * the system names its MIDI port after it; otherwise everything, as before. */
+let midiAccess = null;
+function fromOurKeyboard(input) {
+  const want = device && device.productName;
+  if (!want || !midiAccess || !input) return true;
+  const named = [...midiAccess.inputs.values()].some(i => (i.name || "").includes(want));
+  return !named || (input.name || "").includes(want);
+}
+
+let lastSpeed = null;
+function onMidi(e) {
+  if (!fromOurKeyboard(e.target)) return;
+  const [st, d1, d2] = e.data;
+  if ((st & 0xf0) === 0xb0 && (st & 0x0f) === 15 && d1 === 20) { lastSpeed = d2 * 10; return; }
+  if ((st & 0xf0) !== 0x90 || d2 === 0) return;
+  $("lamp").classList.add("on");
+  setTimeout(() => $("lamp").classList.remove("on"), 90);
+  if (lastSpeed !== null) {
+    recent.push({ speed: lastSpeed, v: d2, at: performance.now() });
+    if (recent.length > 200) recent.shift();
+    $("lv").textContent = d2;
+    $("lsp").textContent = lastSpeed + " mm/s";
+    $("lk").textContent = noteName(d1);
+    lastSpeed = null;
+    updateStats();
+    drawCurve();
+  }
+  notes.forEach((n, i) => {
+    if (n !== d1) return;
+    const el = $("board").querySelector(`.key[data-idx="${i}"]`);
+    if (!el) return;
+    el.classList.add("hit");
+    setTimeout(() => el.classList.remove("hit"), 120);
+  });
+}
+
+/* ---------- 起動 ---------- */
+/* The blank option matters: without it, clicking a key that has no note left the
+ * selects reading C / 1, so picking C1 -- the very first thing anyone tries --
+ * changed nothing, fired no change event, and left the write button greyed out. */
+{
+  const blank = document.createElement("option");
+  blank.value = ""; blank.textContent = "—";
+  $("namesel").appendChild(blank);
+}
+NAMES.forEach((nm, i) => {
+  const o = document.createElement("option");
+  o.value = String(i); o.textContent = nm;
+  $("namesel").appendChild(o);
+});
+for (let oct = -2; oct <= 8; oct++) {
+  const o = document.createElement("option");
+  o.value = String(oct); o.textContent = String(oct);
+  $("octsel").appendChild(o);
+}
+$("namesel").value = "0"; $("octsel").value = "1";   /* C1 */
+reflectVel();
+
+if (!navigator.hid) {
+  $("connect").disabled = true;
+  say(T("このブラウザでは動きません。Chrome か Edge で開いてください。",
+    "This browser cannot run the page. Please open it in Chrome or Edge."), "err");
+}
+
+const LAYOUTS = {"ansi":[{"m":[0,0],"x":0,"y":0,"w":1,"lb":"esc"},{"m":[0,1],"x":2,"y":0,"w":1,"lb":"F1"},{"m":[0,2],"x":3,"y":0,"w":1,"lb":"F2"},{"m":[0,3],"x":4,"y":0,"w":1,"lb":"F3"},{"m":[0,4],"x":5,"y":0,"w":1,"lb":"F4"},{"m":[0,5],"x":6.5,"y":0,"w":1,"lb":"F5"},{"m":[0,6],"x":7.5,"y":0,"w":1,"lb":"F6"},{"m":[0,7],"x":8.5,"y":0,"w":1,"lb":"F7"},{"m":[0,8],"x":9.5,"y":0,"w":1,"lb":"F8"},{"m":[0,9],"x":11,"y":0,"w":1,"lb":"F9"},{"m":[0,10],"x":12,"y":0,"w":1,"lb":"F10"},{"m":[0,11],"x":13,"y":0,"w":1,"lb":"F11"},{"m":[0,12],"x":14,"y":0,"w":1,"lb":"F12"},{"m":[0,13],"x":15.25,"y":0,"w":1,"lb":"📷"},{"m":[0,14],"x":16.25,"y":0,"w":1,"lb":"siri"},{"m":[0,15],"x":17.25,"y":0,"w":1,"lb":"灯"},{"m":[1,0],"x":0,"y":1.25,"w":1,"lb":"`"},{"m":[1,1],"x":1,"y":1.25,"w":1,"lb":"1"},{"m":[1,2],"x":2,"y":1.25,"w":1,"lb":"2"},{"m":[1,3],"x":3,"y":1.25,"w":1,"lb":"3"},{"m":[1,4],"x":4,"y":1.25,"w":1,"lb":"4"},{"m":[1,5],"x":5,"y":1.25,"w":1,"lb":"5"},{"m":[1,6],"x":6,"y":1.25,"w":1,"lb":"6"},{"m":[1,7],"x":7,"y":1.25,"w":1,"lb":"7"},{"m":[1,8],"x":8,"y":1.25,"w":1,"lb":"8"},{"m":[1,9],"x":9,"y":1.25,"w":1,"lb":"9"},{"m":[1,10],"x":10,"y":1.25,"w":1,"lb":"0"},{"m":[1,11],"x":11,"y":1.25,"w":1,"lb":"-"},{"m":[1,12],"x":12,"y":1.25,"w":1,"lb":"=","pk":"^"},{"m":[1,13],"x":13,"y":1.25,"w":2,"lb":"bs"},{"m":[1,14],"x":15.25,"y":1.25,"w":1,"lb":"ins"},{"m":[1,15],"x":16.25,"y":1.25,"w":1,"lb":"home"},{"m":[3,14],"x":17.25,"y":1.25,"w":1,"lb":"pgup"},{"m":[2,0],"x":0,"y":2.25,"w":1.5,"lb":"tab"},{"m":[2,1],"x":1.5,"y":2.25,"w":1,"lb":"Q"},{"m":[2,2],"x":2.5,"y":2.25,"w":1,"lb":"W"},{"m":[2,3],"x":3.5,"y":2.25,"w":1,"lb":"E"},{"m":[2,4],"x":4.5,"y":2.25,"w":1,"lb":"R"},{"m":[2,5],"x":5.5,"y":2.25,"w":1,"lb":"T"},{"m":[2,6],"x":6.5,"y":2.25,"w":1,"lb":"Y"},{"m":[2,7],"x":7.5,"y":2.25,"w":1,"lb":"U"},{"m":[2,8],"x":8.5,"y":2.25,"w":1,"lb":"I"},{"m":[2,9],"x":9.5,"y":2.25,"w":1,"lb":"O"},{"m":[2,10],"x":10.5,"y":2.25,"w":1,"lb":"P"},{"m":[2,11],"x":11.5,"y":2.25,"w":1,"lb":"[","pk":"@"},{"m":[2,12],"x":12.5,"y":2.25,"w":1,"lb":"]","pk":"["},{"m":[2,13],"x":13.5,"y":2.25,"w":1.5,"lb":"\\"},{"m":[2,14],"x":15.25,"y":2.25,"w":1,"lb":"del"},{"m":[2,15],"x":16.25,"y":2.25,"w":1,"lb":"end"},{"m":[3,15],"x":17.25,"y":2.25,"w":1,"lb":"pgdn"},{"m":[3,0],"x":0,"y":3.25,"w":1.75,"lb":"caps"},{"m":[3,1],"x":1.75,"y":3.25,"w":1,"lb":"A"},{"m":[3,2],"x":2.75,"y":3.25,"w":1,"lb":"S"},{"m":[3,3],"x":3.75,"y":3.25,"w":1,"lb":"D"},{"m":[3,4],"x":4.75,"y":3.25,"w":1,"lb":"F"},{"m":[3,5],"x":5.75,"y":3.25,"w":1,"lb":"G"},{"m":[3,6],"x":6.75,"y":3.25,"w":1,"lb":"H"},{"m":[3,7],"x":7.75,"y":3.25,"w":1,"lb":"J"},{"m":[3,8],"x":8.75,"y":3.25,"w":1,"lb":"K"},{"m":[3,9],"x":9.75,"y":3.25,"w":1,"lb":"L"},{"m":[3,10],"x":10.75,"y":3.25,"w":1,"lb":";"},{"m":[3,11],"x":11.75,"y":3.25,"w":1,"lb":"'","pk":":"},{"m":[3,13],"x":12.75,"y":3.25,"w":2.25,"lb":"enter"},{"m":[4,0],"x":0,"y":4.25,"w":2.25,"lb":"shift"},{"m":[4,2],"x":2.25,"y":4.25,"w":1,"lb":"Z"},{"m":[4,3],"x":3.25,"y":4.25,"w":1,"lb":"X"},{"m":[4,4],"x":4.25,"y":4.25,"w":1,"lb":"C"},{"m":[4,5],"x":5.25,"y":4.25,"w":1,"lb":"V"},{"m":[4,6],"x":6.25,"y":4.25,"w":1,"lb":"B"},{"m":[4,7],"x":7.25,"y":4.25,"w":1,"lb":"N"},{"m":[4,8],"x":8.25,"y":4.25,"w":1,"lb":"M"},{"m":[4,9],"x":9.25,"y":4.25,"w":1,"lb":","},{"m":[4,10],"x":10.25,"y":4.25,"w":1,"lb":"."},{"m":[4,11],"x":11.25,"y":4.25,"w":1,"lb":"/"},{"m":[4,13],"x":12.25,"y":4.25,"w":2.75,"lb":"shift"},{"m":[4,15],"x":16.25,"y":4.25,"w":1,"lb":"↑"},{"m":[5,0],"x":0,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,1],"x":1.25,"y":5.25,"w":1.25,"lb":"opt"},{"m":[5,2],"x":2.5,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,6],"x":3.75,"y":5.25,"w":6.25,"lb":"space"},{"m":[5,9],"x":10,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,10],"x":11.25,"y":5.25,"w":1.25,"lb":"opt"},{"m":[5,11],"x":12.5,"y":5.25,"w":1.25,"lb":"fn"},{"m":[5,12],"x":13.75,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,13],"x":15.25,"y":5.25,"w":1,"lb":"←"},{"m":[5,14],"x":16.25,"y":5.25,"w":1,"lb":"↓"},{"m":[5,15],"x":17.25,"y":5.25,"w":1,"lb":"→"}],"iso":[{"m":[0,0],"x":0,"y":0,"w":1,"lb":"esc"},{"m":[0,1],"x":2,"y":0,"w":1,"lb":"F1"},{"m":[0,2],"x":3,"y":0,"w":1,"lb":"F2"},{"m":[0,3],"x":4,"y":0,"w":1,"lb":"F3"},{"m":[0,4],"x":5,"y":0,"w":1,"lb":"F4"},{"m":[0,5],"x":6.5,"y":0,"w":1,"lb":"F5"},{"m":[0,6],"x":7.5,"y":0,"w":1,"lb":"F6"},{"m":[0,7],"x":8.5,"y":0,"w":1,"lb":"F7"},{"m":[0,8],"x":9.5,"y":0,"w":1,"lb":"F8"},{"m":[0,9],"x":11,"y":0,"w":1,"lb":"F9"},{"m":[0,10],"x":12,"y":0,"w":1,"lb":"F10"},{"m":[0,11],"x":13,"y":0,"w":1,"lb":"F11"},{"m":[0,12],"x":14,"y":0,"w":1,"lb":"F12"},{"m":[0,13],"x":15.25,"y":0,"w":1,"lb":"📷"},{"m":[0,14],"x":16.25,"y":0,"w":1,"lb":"siri"},{"m":[0,15],"x":17.25,"y":0,"w":1,"lb":"灯"},{"m":[1,0],"x":0,"y":1.25,"w":1,"lb":"`"},{"m":[1,1],"x":1,"y":1.25,"w":1,"lb":"1"},{"m":[1,2],"x":2,"y":1.25,"w":1,"lb":"2"},{"m":[1,3],"x":3,"y":1.25,"w":1,"lb":"3"},{"m":[1,4],"x":4,"y":1.25,"w":1,"lb":"4"},{"m":[1,5],"x":5,"y":1.25,"w":1,"lb":"5"},{"m":[1,6],"x":6,"y":1.25,"w":1,"lb":"6"},{"m":[1,7],"x":7,"y":1.25,"w":1,"lb":"7"},{"m":[1,8],"x":8,"y":1.25,"w":1,"lb":"8"},{"m":[1,9],"x":9,"y":1.25,"w":1,"lb":"9"},{"m":[1,10],"x":10,"y":1.25,"w":1,"lb":"0"},{"m":[1,11],"x":11,"y":1.25,"w":1,"lb":"-"},{"m":[1,12],"x":12,"y":1.25,"w":1,"lb":"=","pk":"^"},{"m":[1,13],"x":13,"y":1.25,"w":2,"lb":"bs"},{"m":[1,14],"x":15.25,"y":1.25,"w":1,"lb":"ins"},{"m":[1,15],"x":16.25,"y":1.25,"w":1,"lb":"home"},{"m":[3,14],"x":17.25,"y":1.25,"w":1,"lb":"pgup"},{"m":[2,0],"x":0,"y":2.25,"w":1.5,"lb":"tab"},{"m":[2,1],"x":1.5,"y":2.25,"w":1,"lb":"Q"},{"m":[2,2],"x":2.5,"y":2.25,"w":1,"lb":"W"},{"m":[2,3],"x":3.5,"y":2.25,"w":1,"lb":"E"},{"m":[2,4],"x":4.5,"y":2.25,"w":1,"lb":"R"},{"m":[2,5],"x":5.5,"y":2.25,"w":1,"lb":"T"},{"m":[2,6],"x":6.5,"y":2.25,"w":1,"lb":"Y"},{"m":[2,7],"x":7.5,"y":2.25,"w":1,"lb":"U"},{"m":[2,8],"x":8.5,"y":2.25,"w":1,"lb":"I"},{"m":[2,9],"x":9.5,"y":2.25,"w":1,"lb":"O"},{"m":[2,10],"x":10.5,"y":2.25,"w":1,"lb":"P"},{"m":[2,11],"x":11.5,"y":2.25,"w":1,"lb":"[","pk":"@"},{"m":[2,12],"x":12.5,"y":2.25,"w":1,"lb":"]","pk":"["},{"m":[2,14],"x":15.25,"y":2.25,"w":1,"lb":"del"},{"m":[2,15],"x":16.25,"y":2.25,"w":1,"lb":"end"},{"m":[3,15],"x":17.25,"y":2.25,"w":1,"lb":"pgdn"},{"m":[3,0],"x":0,"y":3.25,"w":1.75,"lb":"caps"},{"m":[3,1],"x":1.75,"y":3.25,"w":1,"lb":"A"},{"m":[3,2],"x":2.75,"y":3.25,"w":1,"lb":"S"},{"m":[3,3],"x":3.75,"y":3.25,"w":1,"lb":"D"},{"m":[3,4],"x":4.75,"y":3.25,"w":1,"lb":"F"},{"m":[3,5],"x":5.75,"y":3.25,"w":1,"lb":"G"},{"m":[3,6],"x":6.75,"y":3.25,"w":1,"lb":"H"},{"m":[3,7],"x":7.75,"y":3.25,"w":1,"lb":"J"},{"m":[3,8],"x":8.75,"y":3.25,"w":1,"lb":"K"},{"m":[3,9],"x":9.75,"y":3.25,"w":1,"lb":"L"},{"m":[3,10],"x":10.75,"y":3.25,"w":1,"lb":";"},{"m":[3,11],"x":11.75,"y":3.25,"w":1,"lb":"'","pk":":"},{"m":[3,13],"x":12.75,"y":3.25,"w":1,"lb":"#"},{"m":[2,13],"x":13.75,"y":2.25,"w":1.25,"lb":"enter"},{"m":[4,0],"x":0,"y":4.25,"w":1.25,"lb":"shift"},{"m":[4,1],"x":1.25,"y":4.25,"w":1,"lb":"\\"},{"m":[4,2],"x":2.25,"y":4.25,"w":1,"lb":"Z"},{"m":[4,3],"x":3.25,"y":4.25,"w":1,"lb":"X"},{"m":[4,4],"x":4.25,"y":4.25,"w":1,"lb":"C"},{"m":[4,5],"x":5.25,"y":4.25,"w":1,"lb":"V"},{"m":[4,6],"x":6.25,"y":4.25,"w":1,"lb":"B"},{"m":[4,7],"x":7.25,"y":4.25,"w":1,"lb":"N"},{"m":[4,8],"x":8.25,"y":4.25,"w":1,"lb":"M"},{"m":[4,9],"x":9.25,"y":4.25,"w":1,"lb":","},{"m":[4,10],"x":10.25,"y":4.25,"w":1,"lb":"."},{"m":[4,11],"x":11.25,"y":4.25,"w":1,"lb":"/"},{"m":[4,13],"x":12.25,"y":4.25,"w":2.75,"lb":"shift"},{"m":[4,15],"x":16.25,"y":4.25,"w":1,"lb":"↑"},{"m":[5,0],"x":0,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,1],"x":1.25,"y":5.25,"w":1.25,"lb":"opt"},{"m":[5,2],"x":2.5,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,6],"x":3.75,"y":5.25,"w":6.25,"lb":"space"},{"m":[5,9],"x":10,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,10],"x":11.25,"y":5.25,"w":1.25,"lb":"opt"},{"m":[5,11],"x":12.5,"y":5.25,"w":1.25,"lb":"fn"},{"m":[5,12],"x":13.75,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,13],"x":15.25,"y":5.25,"w":1,"lb":"←"},{"m":[5,14],"x":16.25,"y":5.25,"w":1,"lb":"↓"},{"m":[5,15],"x":17.25,"y":5.25,"w":1,"lb":"→"}],"jis":[{"m":[0,0],"x":0,"y":0,"w":1,"lb":"esc"},{"m":[0,1],"x":2,"y":0,"w":1,"lb":"F1"},{"m":[0,2],"x":3,"y":0,"w":1,"lb":"F2"},{"m":[0,3],"x":4,"y":0,"w":1,"lb":"F3"},{"m":[0,4],"x":5,"y":0,"w":1,"lb":"F4"},{"m":[0,5],"x":6.5,"y":0,"w":1,"lb":"F5"},{"m":[0,6],"x":7.5,"y":0,"w":1,"lb":"F6"},{"m":[0,7],"x":8.5,"y":0,"w":1,"lb":"F7"},{"m":[0,8],"x":9.5,"y":0,"w":1,"lb":"F8"},{"m":[0,9],"x":11,"y":0,"w":1,"lb":"F9"},{"m":[0,10],"x":12,"y":0,"w":1,"lb":"F10"},{"m":[0,11],"x":13,"y":0,"w":1,"lb":"F11"},{"m":[0,12],"x":14,"y":0,"w":1,"lb":"F12"},{"m":[0,13],"x":15.25,"y":0,"w":1,"lb":"📷"},{"m":[0,14],"x":16.25,"y":0,"w":1,"lb":"siri"},{"m":[0,15],"x":17.25,"y":0,"w":1,"lb":"灯"},{"m":[1,0],"x":0,"y":1.25,"w":1,"lb":"半/全"},{"m":[1,1],"x":1,"y":1.25,"w":1,"lb":"1"},{"m":[1,2],"x":2,"y":1.25,"w":1,"lb":"2"},{"m":[1,3],"x":3,"y":1.25,"w":1,"lb":"3"},{"m":[1,4],"x":4,"y":1.25,"w":1,"lb":"4"},{"m":[1,5],"x":5,"y":1.25,"w":1,"lb":"5"},{"m":[1,6],"x":6,"y":1.25,"w":1,"lb":"6"},{"m":[1,7],"x":7,"y":1.25,"w":1,"lb":"7"},{"m":[1,8],"x":8,"y":1.25,"w":1,"lb":"8"},{"m":[1,9],"x":9,"y":1.25,"w":1,"lb":"9"},{"m":[1,10],"x":10,"y":1.25,"w":1,"lb":"0"},{"m":[1,11],"x":11,"y":1.25,"w":1,"lb":"-"},{"m":[1,12],"x":12,"y":1.25,"w":1,"lb":"^"},{"m":[3,12],"x":13,"y":1.25,"w":1,"lb":"¥"},{"m":[1,13],"x":14,"y":1.25,"w":1,"lb":"bs"},{"m":[1,14],"x":15.25,"y":1.25,"w":1,"lb":"ins"},{"m":[1,15],"x":16.25,"y":1.25,"w":1,"lb":"home"},{"m":[3,14],"x":17.25,"y":1.25,"w":1,"lb":"pgup"},{"m":[2,0],"x":0,"y":2.25,"w":1.5,"lb":"tab"},{"m":[2,1],"x":1.5,"y":2.25,"w":1,"lb":"Q"},{"m":[2,2],"x":2.5,"y":2.25,"w":1,"lb":"W"},{"m":[2,3],"x":3.5,"y":2.25,"w":1,"lb":"E"},{"m":[2,4],"x":4.5,"y":2.25,"w":1,"lb":"R"},{"m":[2,5],"x":5.5,"y":2.25,"w":1,"lb":"T"},{"m":[2,6],"x":6.5,"y":2.25,"w":1,"lb":"Y"},{"m":[2,7],"x":7.5,"y":2.25,"w":1,"lb":"U"},{"m":[2,8],"x":8.5,"y":2.25,"w":1,"lb":"I"},{"m":[2,9],"x":9.5,"y":2.25,"w":1,"lb":"O"},{"m":[2,10],"x":10.5,"y":2.25,"w":1,"lb":"P"},{"m":[2,11],"x":11.5,"y":2.25,"w":1,"lb":"@"},{"m":[2,12],"x":12.5,"y":2.25,"w":1,"lb":"["},{"m":[2,14],"x":15.25,"y":2.25,"w":1,"lb":"del"},{"m":[2,15],"x":16.25,"y":2.25,"w":1,"lb":"end"},{"m":[3,15],"x":17.25,"y":2.25,"w":1,"lb":"pgdn"},{"m":[3,0],"x":0,"y":3.25,"w":1.75,"lb":"caps"},{"m":[3,1],"x":1.75,"y":3.25,"w":1,"lb":"A"},{"m":[3,2],"x":2.75,"y":3.25,"w":1,"lb":"S"},{"m":[3,3],"x":3.75,"y":3.25,"w":1,"lb":"D"},{"m":[3,4],"x":4.75,"y":3.25,"w":1,"lb":"F"},{"m":[3,5],"x":5.75,"y":3.25,"w":1,"lb":"G"},{"m":[3,6],"x":6.75,"y":3.25,"w":1,"lb":"H"},{"m":[3,7],"x":7.75,"y":3.25,"w":1,"lb":"J"},{"m":[3,8],"x":8.75,"y":3.25,"w":1,"lb":"K"},{"m":[3,9],"x":9.75,"y":3.25,"w":1,"lb":"L"},{"m":[3,10],"x":10.75,"y":3.25,"w":1,"lb":";"},{"m":[3,11],"x":11.75,"y":3.25,"w":1,"lb":":"},{"m":[3,13],"x":12.75,"y":3.25,"w":1,"lb":"]"},{"m":[2,13],"x":13.75,"y":2.25,"w":1.25,"lb":"enter"},{"m":[4,0],"x":0,"y":4.25,"w":2.25,"lb":"shift"},{"m":[4,2],"x":2.25,"y":4.25,"w":1,"lb":"Z"},{"m":[4,3],"x":3.25,"y":4.25,"w":1,"lb":"X"},{"m":[4,4],"x":4.25,"y":4.25,"w":1,"lb":"C"},{"m":[4,5],"x":5.25,"y":4.25,"w":1,"lb":"V"},{"m":[4,6],"x":6.25,"y":4.25,"w":1,"lb":"B"},{"m":[4,7],"x":7.25,"y":4.25,"w":1,"lb":"N"},{"m":[4,8],"x":8.25,"y":4.25,"w":1,"lb":"M"},{"m":[4,9],"x":9.25,"y":4.25,"w":1,"lb":","},{"m":[4,10],"x":10.25,"y":4.25,"w":1,"lb":"."},{"m":[4,11],"x":11.25,"y":4.25,"w":1,"lb":"/"},{"m":[4,12],"x":12.25,"y":4.25,"w":1,"lb":"ろ"},{"m":[4,13],"x":13.25,"y":4.25,"w":1.75,"lb":"shift"},{"m":[4,15],"x":16.25,"y":4.25,"w":1,"lb":"↑"},{"m":[5,0],"x":0,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,1],"x":1.25,"y":5.25,"w":1,"lb":"opt"},{"m":[5,2],"x":2.25,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,3],"x":3.5,"y":5.25,"w":1,"lb":"英数"},{"m":[5,6],"x":4.5,"y":5.25,"w":4.5,"lb":"space"},{"m":[5,8],"x":9,"y":5.25,"w":1,"lb":"かな"},{"m":[5,9],"x":10,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,10],"x":11.25,"y":5.25,"w":1.25,"lb":"opt"},{"m":[5,11],"x":12.5,"y":5.25,"w":1.25,"lb":"fn"},{"m":[5,12],"x":13.75,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,13],"x":15.25,"y":5.25,"w":1,"lb":"←"},{"m":[5,14],"x":16.25,"y":5.25,"w":1,"lb":"↓"},{"m":[5,15],"x":17.25,"y":5.25,"w":1,"lb":"→"}],"k2ansi":[{"m":[0,0],"x":0,"y":0,"w":1,"lb":"esc"},{"m":[0,1],"x":1,"y":0,"w":1,"lb":"F1"},{"m":[0,2],"x":2,"y":0,"w":1,"lb":"F2"},{"m":[0,3],"x":3,"y":0,"w":1,"lb":"F3"},{"m":[0,4],"x":4,"y":0,"w":1,"lb":"F4"},{"m":[0,5],"x":5,"y":0,"w":1,"lb":"F5"},{"m":[0,6],"x":6,"y":0,"w":1,"lb":"F6"},{"m":[0,7],"x":7,"y":0,"w":1,"lb":"F7"},{"m":[0,8],"x":8,"y":0,"w":1,"lb":"F8"},{"m":[0,9],"x":9,"y":0,"w":1,"lb":"F9"},{"m":[0,10],"x":10,"y":0,"w":1,"lb":"F10"},{"m":[0,11],"x":11,"y":0,"w":1,"lb":"F11"},{"m":[0,12],"x":12,"y":0,"w":1,"lb":"F12"},{"m":[0,13],"x":13,"y":0,"w":1,"lb":"📷"},{"m":[0,14],"x":14,"y":0,"w":1,"lb":"del"},{"m":[0,15],"x":15,"y":0,"w":1,"lb":"灯"},{"m":[1,0],"x":0,"y":1.25,"w":1,"lb":"`"},{"m":[1,1],"x":1,"y":1.25,"w":1,"lb":"1"},{"m":[1,2],"x":2,"y":1.25,"w":1,"lb":"2"},{"m":[1,3],"x":3,"y":1.25,"w":1,"lb":"3"},{"m":[1,4],"x":4,"y":1.25,"w":1,"lb":"4"},{"m":[1,5],"x":5,"y":1.25,"w":1,"lb":"5"},{"m":[1,6],"x":6,"y":1.25,"w":1,"lb":"6"},{"m":[1,7],"x":7,"y":1.25,"w":1,"lb":"7"},{"m":[1,8],"x":8,"y":1.25,"w":1,"lb":"8"},{"m":[1,9],"x":9,"y":1.25,"w":1,"lb":"9"},{"m":[1,10],"x":10,"y":1.25,"w":1,"lb":"0"},{"m":[1,11],"x":11,"y":1.25,"w":1,"lb":"-"},{"m":[1,12],"x":12,"y":1.25,"w":1,"lb":"=","pk":"^"},{"m":[1,13],"x":13,"y":1.25,"w":2,"lb":"bs"},{"m":[1,14],"x":15,"y":1.25,"w":1,"lb":"pgup"},{"m":[2,0],"x":0,"y":2.25,"w":1.5,"lb":"tab"},{"m":[2,1],"x":1.5,"y":2.25,"w":1,"lb":"Q"},{"m":[2,2],"x":2.5,"y":2.25,"w":1,"lb":"W"},{"m":[2,3],"x":3.5,"y":2.25,"w":1,"lb":"E"},{"m":[2,4],"x":4.5,"y":2.25,"w":1,"lb":"R"},{"m":[2,5],"x":5.5,"y":2.25,"w":1,"lb":"T"},{"m":[2,6],"x":6.5,"y":2.25,"w":1,"lb":"Y"},{"m":[2,7],"x":7.5,"y":2.25,"w":1,"lb":"U"},{"m":[2,8],"x":8.5,"y":2.25,"w":1,"lb":"I"},{"m":[2,9],"x":9.5,"y":2.25,"w":1,"lb":"O"},{"m":[2,10],"x":10.5,"y":2.25,"w":1,"lb":"P"},{"m":[2,11],"x":11.5,"y":2.25,"w":1,"lb":"[","pk":"@"},{"m":[2,12],"x":12.5,"y":2.25,"w":1,"lb":"]","pk":"["},{"m":[2,13],"x":13.5,"y":2.25,"w":1.5,"lb":"\\"},{"m":[2,14],"x":15,"y":2.25,"w":1,"lb":"pgdn"},{"m":[3,0],"x":0,"y":3.25,"w":1.75,"lb":"caps"},{"m":[3,1],"x":1.75,"y":3.25,"w":1,"lb":"A"},{"m":[3,2],"x":2.75,"y":3.25,"w":1,"lb":"S"},{"m":[3,3],"x":3.75,"y":3.25,"w":1,"lb":"D"},{"m":[3,4],"x":4.75,"y":3.25,"w":1,"lb":"F"},{"m":[3,5],"x":5.75,"y":3.25,"w":1,"lb":"G"},{"m":[3,6],"x":6.75,"y":3.25,"w":1,"lb":"H"},{"m":[3,7],"x":7.75,"y":3.25,"w":1,"lb":"J"},{"m":[3,8],"x":8.75,"y":3.25,"w":1,"lb":"K"},{"m":[3,9],"x":9.75,"y":3.25,"w":1,"lb":"L"},{"m":[3,10],"x":10.75,"y":3.25,"w":1,"lb":";"},{"m":[3,11],"x":11.75,"y":3.25,"w":1,"lb":"'","pk":":"},{"m":[3,12],"x":12.75,"y":3.25,"w":2.25,"lb":"enter"},{"m":[3,14],"x":15,"y":3.25,"w":1,"lb":"home"},{"m":[4,0],"x":0,"y":4.25,"w":2.25,"lb":"shift"},{"m":[4,2],"x":2.25,"y":4.25,"w":1,"lb":"Z"},{"m":[4,3],"x":3.25,"y":4.25,"w":1,"lb":"X"},{"m":[4,4],"x":4.25,"y":4.25,"w":1,"lb":"C"},{"m":[4,5],"x":5.25,"y":4.25,"w":1,"lb":"V"},{"m":[4,6],"x":6.25,"y":4.25,"w":1,"lb":"B"},{"m":[4,7],"x":7.25,"y":4.25,"w":1,"lb":"N"},{"m":[4,8],"x":8.25,"y":4.25,"w":1,"lb":"M"},{"m":[4,9],"x":9.25,"y":4.25,"w":1,"lb":","},{"m":[4,10],"x":10.25,"y":4.25,"w":1,"lb":"."},{"m":[4,11],"x":11.25,"y":4.25,"w":1,"lb":"/"},{"m":[4,12],"x":12.25,"y":4.25,"w":1.75,"lb":"shift"},{"m":[4,13],"x":14,"y":4.25,"w":1,"lb":"↑"},{"m":[4,14],"x":15,"y":4.25,"w":1,"lb":"end"},{"m":[5,0],"x":0,"y":5.25,"w":1.25,"lb":"ctrl"},{"m":[5,1],"x":1.25,"y":5.25,"w":1.25,"lb":"opt"},{"m":[5,2],"x":2.5,"y":5.25,"w":1.25,"lb":"cmd"},{"m":[5,6],"x":3.75,"y":5.25,"w":6.25,"lb":"space"},{"m":[5,9],"x":10,"y":5.25,"w":1,"lb":"cmd"},{"m":[5,10],"x":11,"y":5.25,"w":1,"lb":"fn"},{"m":[5,11],"x":12,"y":5.25,"w":1,"lb":"ctrl"},{"m":[5,12],"x":13,"y":5.25,"w":1,"lb":"←"},{"m":[5,13],"x":14,"y":5.25,"w":1,"lb":"↓"},{"m":[5,14],"x":15,"y":5.25,"w":1,"lb":"→"}]};
+/* ---------- 設定の控え ----------
+ * Installing firmware erases everything the keyboard holds: the firmware is larger
+ * than the flash sector in front of the settings, so the two share one. The page
+ * therefore keeps its own copy -- all three MIDI layers, the velocity settings and
+ * the per-key ones -- in this browser, refreshed after every change. When the
+ * keyboard comes back after an install (we started one, or its firmware version is
+ * not the one the copy was taken from) and no longer matches the copy, the page
+ * offers to put the copy back instead of overwriting it with what it just read. */
+/* The lighting is reset by an install as well: the effect goes back to the rainbow
+ * the firmware starts with. It is chosen on the keyboard or in Launcher, not here,
+ * so all the page does is keep it in the copy and put it back with the rest. */
+const LIGHT_CHANNEL = 0x03;              /* VIA's RGB matrix channel: 1 brightness, 2 effect, 3 speed, 4 colour */
+let light = null;                        /* { bri, effect, speed, hue, sat } as last read */
+async function readLight() {
+  try {
+    const r = [];
+    for (const id of [1, 2, 3, 4]) r.push(await ask([CMD_GET_VALUE, LIGHT_CHANNEL, id]));
+    if (r.some(x => x[0] === 0xFF)) return null;               /* this firmware does not answer for lighting */
+    return { bri: r[0][3], effect: r[1][3], speed: r[2][3], hue: r[3][3], sat: r[3][4] };
+  } catch (e) { return null; }
+}
+/* Without the hue: with the light-where-you-hit effects the firmware turns it slowly by itself. */
+const lightSig = l => (l ? [l.bri, l.effect, l.speed, l.sat].join(",") : "");
+async function lightCheck() {
+  if (!device || !device.opened || document.hidden || pushing || offered) return;
+  const l = await readLight();
+  if (l && lightSig(l) !== lightSig(light)) { light = l; snapSoon(); }
+}
+async function writeLight(want) {
+  const cur = await readLight();
+  if (!want || !cur || lightSig(cur) === lightSig(want)) return false;
+  const b = v => Math.max(0, Math.min(255, v | 0));
+  await ask([CMD_SET_VALUE, LIGHT_CHANNEL, 2, b(want.effect)]);
+  await ask([CMD_SET_VALUE, LIGHT_CHANNEL, 1, b(want.bri)]);
+  await ask([CMD_SET_VALUE, LIGHT_CHANNEL, 3, b(want.speed)]);
+  await ask([CMD_SET_VALUE, LIGHT_CHANNEL, 4, b(want.hue), b(want.sat)]);
+  await ask([CMD_SAVE_VALUE, LIGHT_CHANNEL]);
+  light = await readLight();
+  return true;
+}
+
+const snapKey = () => "k8he_snapshot_" + model;
+const pendKey = () => "k8he_restore_pending_" + model;
+const midiLayers = () => (layerCount >= 8 ? [4, 6, 7] : [midiLayer]);
+let snapTimer = null;
+
+function loadSnap(key = snapKey()) {
+  try {
+    const x = JSON.parse(localStorage.getItem(key) || "null");
+    return x && x.kind === "k8he-full-backup" && x.layers ? x : null;
+  } catch (e) { return null; }
+}
+async function buildSnapshot() {
+  const layers = {};
+  for (const L of midiLayers()) layers[L] = await readMidiLayer(L);
+  light = await readLight();
+  return { kind: "k8he-full-backup", version: 1, light, device: `Keychron ${BOARD(model)} (${LAYOUT_TAG(model)})`, model,
+           fw: fwVersion, saved: new Date().toISOString(), layers, vel: { ...vel },
+           keyRange: keyRange.map(r => [r[0] || 0, r[1] || 0]), keyFlags: keyFlags.map(f => f || 0) };
+}
+const VEL_FIELDS = ["on", "off", "gap", "slow", "fast", "curve", "gmin", "gmax", "passthru"];
+const snapSig = x => JSON.stringify([
+  Object.keys(x.layers).map(Number).sort((a, b) => a - b).map(k => [k, x.layers[k]]),
+  VEL_FIELDS.map(k => (x.vel || {})[k]), x.keyRange, x.keyFlags, lightSig(x.light)]);
+
+function snapSoon() {
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(async () => {
+    if (!device || offered || pushing || !midiFw) return;      /* never an empty copy over the real one */
+    try { localStorage.setItem(snapKey(), JSON.stringify(await buildSnapshot())); reflectBackup(); }
+    catch (e) { console.warn("K8HE: could not keep a copy of the settings", e); }
+  }, 1500);
+}
+
+async function checkSnapshot() {
+  if (!device) return;
+  /* On stock firmware there is nothing to put a layout into, and a copy taken now
+     would be an empty one written over the real one. Keep what is stored for when
+     the MIDI firmware is back. */
+  if (!midiFw) { offered = null; reflectRestore(); return; }
+  const old = loadSnap();
+  let pending = false;
+  try { pending = localStorage.getItem(pendKey()) === "1"; } catch (e) {}
+  const now = await buildSnapshot();
+  /* a copy from before the page kept the lighting says nothing about it either way */
+  const same = old && snapSig(old) === snapSig(old.light ? now : { ...now, light: null });
+  if (old && (pending || (old.fw || 0) !== fwVersion) && !same) {
+    offered = old;                         /* and leave the stored copy alone until the answer */
+    reflectRestore();
+    return;
+  }
+  try { localStorage.removeItem(pendKey()); localStorage.setItem(snapKey(), JSON.stringify(now)); } catch (e) {}
+  offered = null;
+  reflectRestore(); reflectBackup();
+}
+
+const snapWhen = x => {
+  const d = new Date(x.saved);
+  return isNaN(d) ? "?" : `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+function reflectRestore() {
+  $("restorebar").hidden = !offered;
+  if (!offered) return;
+  $("restoretext").textContent = T(
+    `ファームウェアを書き込む前の配置と設定（${snapWhen(offered)} 時点）が残っています。キーボードに戻しますか？`,
+    `The layout and settings from before the firmware was installed (${snapWhen(offered)}) are kept here. Put them back on the keyboard?`);
+}
+function reflectBackup() {
+  const x = loadSnap();
+  const pads = x ? Object.values(x.layers).reduce((a, l) => a + l.filter(n => n >= 0).length, 0) : 0;
+  $("bk-state").textContent = x
+    ? T(`自動の控え: ${snapWhen(x)} 時点（3モード合計でパッド ${pads} 個）`,
+        `Automatic copy: ${snapWhen(x)} (${pads} pads over the three modes)`)
+    : T("まだ控えはありません。キーボードをつなぐと自動で取ります。",
+        "No copy yet. One is taken as soon as the keyboard is connected.");
+}
+
+/* Write a kept copy to the keyboard: only what differs, the dependent values last. */
+async function applySnapshot(x) {
+  if (!device) throw new Error(T("先にキーボードを接続してください", "Connect the keyboard first"));
+  if (x.model && x.model !== model)
+    throw new Error(T(`この控えは${MODEL_NAME(x.model)}用です`, `That copy is for the ${MODEL_NAME(x.model)} layout`));
+  for (let i = 0; i < 150 && pushing; i++) await sleep(20);
+  pushing = true;                          /* keeps the poll and the resync away meanwhile */
+  let wrote = 0;
+  try {
+    for (const L of midiLayers()) {
+      const want = x.layers[L];
+      if (!Array.isArray(want) || want.length !== LAYOUT.length) continue;
+      const have = await readMidiLayer(L);
+      for (let i = 0; i < LAYOUT.length; i++) {
+        const n = want[i];
+        if (isFnKey(LAYOUT[i]) || n === have[i] || !Number.isInteger(n) || n < -1 || n > 127) continue;
+        const kc = n >= 0 ? PAD_FIRST + n : KC_TRNS;
+        const [r, c] = LAYOUT[i].m;
+        await ask([CMD_SET_KEYCODE, L, r, c, (kc >> 8) & 0xFF, kc & 0xFF], 1500);
+        wrote++;
+        say(T(`戻しています… ${wrote} 個`, `Restoring… ${wrote} keys`));
+      }
+    }
+    const v = x.vel || {};
+    const put = async (id, val, bytes = 1) => {
+      if (!Number.isInteger(val) || val < 0) return;
+      await ask([CMD_SET_VALUE, VEL_CHANNEL, id, ...(bytes === 2 ? [(val >> 8) & 0xFF, val & 0xFF] : [val & 0xFF])]);
+    };
+    await put(VEL.ON, v.on);    await put(VEL.OFF, v.off);     await put(VEL.GAP, v.gap);
+    await put(VEL.SLOW, v.slow, 2); await put(VEL.FAST, v.fast, 2); await put(VEL.CURVE, v.curve);
+    await put(VEL.GMIN, v.gmin); await put(VEL.GMAX, v.gmax);
+    if (vel.passthru !== -1) await put(VEL.PASSTHRU, v.passthru);
+    for (let i = 0; i < LAYOUT.length; i++) {
+      const [r, c] = LAYOUT[i].m;
+      const kr = (x.keyRange && x.keyRange[i]) || [0, 0], cur = keyRange[i] || [0, 0];
+      if ((kr[0] | 0) !== (cur[0] | 0) || (kr[1] | 0) !== (cur[1] | 0))
+        await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.KEYRANGE, r, c, kr[0] | 0, kr[1] | 0]);
+      const kf = ((x.keyFlags && x.keyFlags[i]) | 0), cf = (keyFlags[i] | 0);
+      if (kf !== cf) await ask([CMD_SET_VALUE, VEL_CHANNEL, VEL.KEYFLAGS, r, c, kf]);
+    }
+    await ask([CMD_SAVE_VALUE, VEL_CHANNEL]);
+    await writeLight(x.light);
+  } finally { pushing = false; }
+  /* read it all back, so the page shows what the keyboard really holds */
+  settingsSeq++;
+  notes = await readMidiLayer();
+  saved = notes.slice();
+  selected = -1;
+  undoStack.length = 0;
+  await readVel(); await readKeyRanges(); await readKeyFlags();
+  sync();
+  return wrote;
+}
+async function keepCopyNow() {
+  try { localStorage.removeItem(pendKey()); localStorage.setItem(snapKey(), JSON.stringify(await buildSnapshot())); } catch (e) {}
+  reflectBackup();
+}
+
+$("restore-yes").onclick = async () => {
+  const x = offered;
+  if (!x) return;
+  $("restore-yes").disabled = $("restore-no").disabled = true;
+  try {
+    await applySnapshot(x);
+    offered = null;
+    await keepCopyNow();
+    say(T("配置と設定を元に戻しました", "The layout and settings are back"), "ok");
+  } catch (e) {
+    say(T("戻せませんでした: ", "Could not put them back: ") + (e.message || e), "err");
+  }
+  $("restore-yes").disabled = $("restore-no").disabled = false;
+  reflectRestore();
+};
+$("restore-no").onclick = async () => {
+  if (!offered) return;
+  try { localStorage.setItem(snapKey() + "_old", JSON.stringify(offered)); } catch (e) {}
+  offered = null;
+  reflectRestore();
+  await keepCopyNow();
+  say(T("控えは使わず、今のキーボードの中身をそのまま使います", "Keeping what the keyboard holds now"), "ok");
+};
+
+async function restoreFromFile(x, fileName) {
+  if (!x.layers || typeof x.layers !== "object") throw new Error(T("控えの中身が読めません", "The copy cannot be read"));
+  const wrote = await applySnapshot(x);
+  offered = null;
+  reflectRestore();
+  await keepCopyNow();
+  say(T(`${fileName} から全部の設定を戻しました（書き換えたキー ${wrote} 個）`,
+        `Restored everything from ${fileName} (${wrote} keys rewritten)`), "ok");
+}
+$("bk-export").onclick = async () => {
+  try {
+    const x = device ? await buildSnapshot() : loadSnap();
+    if (!x) { say(T("先にキーボードを接続してください", "Connect the keyboard first"), "err"); return; }
+    const d = new Date();
+    const name = `k8he_backup_${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}.json`;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(x, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    say(T(`全部の設定を ${name} に保存しました`, `Saved all settings to ${name}`), "ok");
+  } catch (e) {
+    say(T("保存できませんでした: ", "Could not save: ") + (e.message || e), "err");
+  }
+};
+$("bk-import").onclick = () => $("bk-file").click();
+$("bk-file").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  e.target.value = "";
+  try {
+    const x = JSON.parse(await f.text());
+    if (x.kind !== "k8he-full-backup") {
+      say(T("このファイルは全設定の控えではありません（配置だけのファイルは「パッド配置」タブで読み込めます）",
+            "That file is not a full copy of the settings (a layout-only file loads on the Pad layout tab)"), "err");
+      return;
+    }
+    await restoreFromFile(x, f.name);
+  } catch (err) {
+    say(T("ファイルを読み込めませんでした: ", "Could not read the file: ") + (err.message || err), "err");
+  }
+};
+
+/* Other tabs and programs can change the velocity and per-key settings too. Read
+ * them again when this tab comes back -- unless something was changed here meanwhile. */
+async function refreshSettings() {
+  if (!device || !device.opened || pushing) return;
+  const seq = settingsSeq;
+  try {
+    const v = {
+      on: await getValue(VEL.ON), off: await getValue(VEL.OFF),
+      slow: await getValue(VEL.SLOW, 2), fast: await getValue(VEL.FAST, 2),
+      curve: await getValue(VEL.CURVE), gap: await getValue(VEL.GAP),
+      gmin: await getValue(VEL.GMIN), gmax: await getValue(VEL.GMAX),
+      passthru: await readPassthru(),
+    };
+    const kr = [], kf = [];
+    for (const k of LAYOUT) {
+      const a = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.KEYRANGE, k.m[0], k.m[1]]);
+      kr.push([a[5], a[6]]);
+    }
+    for (const k of LAYOUT) {
+      const a = await ask([CMD_GET_VALUE, VEL_CHANNEL, VEL.KEYFLAGS, k.m[0], k.m[1]]);
+      kf.push(a[5]);
+    }
+    if (seq !== settingsSeq || !device || kr.length !== LAYOUT.length) return;
+    const changed = JSON.stringify([VEL_FIELDS.map(k => v[k]), kr, kf]) !==
+                    JSON.stringify([VEL_FIELDS.map(k => vel[k]), keyRange, keyFlags]);
+    if (!changed) return;
+    vel = v; keyRange = kr; keyFlags = kf;
+    reflectVel();
+    sync();
+    snapSoon();
+  } catch (e) { console.warn("K8HE: could not re-read the settings", e); }
+}
+
+LAYOUT = LAYOUTS.jis;   /* 種類を選ぶか、接続すると差し替わる */
+notes = new Array(LAYOUT.length).fill(-1);
+saved = notes.slice();
+
+/* The server sends no cache headers, so the browser may go on showing an old
+ * copy of this page for days after an update. Ask the server; if its copy is
+ * newer than the one running, load that one (once). */
+(async () => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  try {
+    const res  = await fetch(location.pathname, { method: "HEAD", cache: "no-store" });
+    const srv  = Date.parse(res.headers.get("last-modified") || "");
+    const mine = Date.parse(document.lastModified);
+    if (!srv || !mine || srv - mine < 5000) return;
+    if (sessionStorage.getItem("k8he-reloaded") === String(srv)) return;
+    sessionStorage.setItem("k8he-reloaded", String(srv));
+    location.reload();
+  } catch (e) {}
+})();
+
+foldHelp();
+drawTemplates();
+setModel("jis");
+showTab(location.hash.slice(1));
+autoConnect();
+try { const saved = localStorage.getItem("k8he-lang"); if (saved === "en") setLang("en"); } catch (e) {}
+</script>
+</html>
